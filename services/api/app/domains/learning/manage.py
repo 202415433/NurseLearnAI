@@ -296,6 +296,18 @@ async def _org_enrollment_row(db: Db, org: uuid.UUID, enrollment: uuid.UUID) -> 
     return row
 
 
+@router.get(
+    "/organizations/{org_id}/enrollments/{enrollment_id}",
+    response_model=OrgEnrollment,
+    summary="Détail d'une inscription de l'établissement",
+)
+async def org_enrollment(
+    db: Db, ctx: Auth, locale: Locale, org_id: uuid.UUID, enrollment_id: uuid.UUID
+) -> OrgEnrollment:
+    _ensure_manager(ctx, org_id)
+    return _org_enrollment(await _org_enrollment_row(db, org_id, enrollment_id), locale)
+
+
 @router.post(
     "/organizations/{org_id}/enrollments/{enrollment_id}/status",
     response_model=OrgEnrollment,

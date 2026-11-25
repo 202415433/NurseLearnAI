@@ -246,7 +246,9 @@ def test_concurrent_progress_requests(api: TestClient, sync_engine: Engine, w: W
     with ThreadPoolExecutor(6) as pool:
         responses = list(pool.map(lambda lv: progress(api, me, eid, lv, "complete"), lvs * 2))
     codes = [r.status_code for r in responses]
-    assert codes.count(200) >= 3 and set(codes) <= {200, 409}, [(r.status_code, r.json().get("code")) for r in responses if r.status_code != 200]
+    assert codes.count(200) >= 3 and set(codes) <= {200, 409}, [
+        (r.status_code, r.json().get("code")) for r in responses if r.status_code != 200
+    ]
     summary = ok(api.get(f"{L}/enrollments/{eid}/progress", headers=me.h))
     assert summary["program_progress"] == {"total_lessons": 3, "completed_lessons": 3, "percent": 100.0}
 
@@ -375,6 +377,9 @@ def test_org_enrollment_management(api: TestClient, w: World, sync_engine: Engin
     assert code_of(api.get(f"{L}/enrollments/{eid}/lessons/{l1}", headers=member.h)) == "enrollment_revoked"
     listed = ok(api.get(f"{ORG}/{w.org_a}/enrollments", headers=w.org_admin.h, params={"status": "revoked"}))
     assert eid in {x["id"] for x in listed["items"]}
+    one = ok(api.get(f"{ORG}/{w.org_a}/enrollments/{eid}", headers=w.org_admin.h))
+    assert one["status"] == "revoked" and one["learner_email"] == member.email
+    assert api.get(f"{ORG}/{w.org_b}/enrollments/{eid}", headers=w.other_instr.h).status_code == 404
     history = ok(api.get(f"{ORG}/{w.org_a}/enrollments/{eid}/history", headers=w.org_admin.h))
     assert [h["to_status"] for h in history] == ["pending", "active", "suspended", "active", "revoked"]
     assert history[-1]["reason"] == "Fin de contrat fictive"

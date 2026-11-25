@@ -6,9 +6,11 @@ import { Suspense, type ReactNode } from "react";
 
 import { AccountLink } from "@/components/AccountLink";
 import { EditionLink } from "@/components/EditionLink";
+import { LearningLinks } from "@/components/LearningLinks";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { getDictionary, isLocale } from "@/lib/i18n";
+import { getLearningDictionary } from "@/lib/i18n-learning";
 import { getMediaDictionary } from "@/lib/i18n-media";
 
 import "../globals.css";
@@ -58,6 +60,9 @@ export default async function LocaleLayout({
                 <LanguageSwitcher locale={locale} label={t.a11y.language} />
               </Suspense>
               <ThemeToggle labels={t.theme} />
+              <Suspense fallback={null}>
+                <LearningLinks locale={locale} labels={getLearningDictionary(locale).nav} />
+              </Suspense>
               <Suspense fallback={null}>
                 <EditionLink locale={locale} label={getMediaDictionary(locale).nav.edition} />
               </Suspense>
