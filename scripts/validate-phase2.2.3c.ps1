@@ -43,7 +43,7 @@ function ReadEnv {
 Log "NurseLearn AI — validation étape 2.2.3-c — $(Get-Date -Format o)"
 $branch = git branch --show-current 2>$null
 Log "Git : $branch @ $(git rev-parse --short HEAD 2>$null)"
-Result "branche_phase_2_2_3c" ($branch -like "phase-2.2.3[c-z]*" -or $branch -like "security-*") $branch
+Result "branche_phase_2_2_3c" ($branch -like "phase-2.2.3[c-z]*" -or $branch -like "security-*" -or $branch -match '^phase-2\.2\.[4-9]') $branch
 $dirty = (git status --porcelain --untracked-files=no 2>$null | Where-Object { $_ -notmatch 'docs/validation-logs' }) -join " "
 Result "git_sans_modification_locale" ([string]::IsNullOrWhiteSpace($dirty)) $dirty
 $hist = (git diff --diff-filter=MD --name-only origin/main...HEAD -- database/schema 2>$null) -join " "
@@ -87,7 +87,7 @@ if (-not $reg) {
 $rev = Psql "SELECT version_num FROM alembic_version"
 Result "migration_0008_appliquee" ($rev -match '^(000[89]|00[1-9][0-9])_') $rev
 $verify = (docker compose exec -T postgres psql -U $PGU -d $PGDB -X -q -v ON_ERROR_STOP=1 -f /database/checks/verify_head.sql 2>&1 | Out-String)
-Result "schema_tete_verifie" ($verify -match "OK : 7[56] tables") (($verify -split "`n" | Select-String "OK|ERR") -join " ")
+Result "schema_tete_verifie" ($verify -match "OK : 7[569] tables") (($verify -split "`n" | Select-String "OK|ERR") -join " ")
 
 # -----------------------------------------------------------------------------
 # 2. Profil « media » : freshclam, clamd, worker

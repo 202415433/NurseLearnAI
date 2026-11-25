@@ -18,11 +18,11 @@
 | Identité & accès | `users`, `profiles`, `roles`, `permissions`, `role_permissions`, `user_roles`, `auth_sessions` |
 | Établissements | `organizations`, `instructors`, `cohorts`, `cohort_members` |
 | Métiers & spécialités | `professions`, `specialties`, `competencies`, `competency_scopes` |
-| Catalogue | `programs`, `program_modules`, `modules`, `module_prerequisites`, `lessons`, `lesson_versions`, `learning_objectives`, `objective_competencies`, `learning_resources` |
+| Catalogue | `programs`, `program_releases`, `program_release_retractions`, `program_enrollment_policies`, `program_modules`, `modules`, `module_prerequisites`, `lessons`, `lesson_versions`, `learning_objectives`, `objective_competencies`, `learning_resources` |
 | Références | `medical_references`, `lesson_version_references`, `question_references` |
 | Évaluation | `questions`, `answers`, `quizzes`, `quiz_questions`, `exams`, `exam_questions`, `exam_attempts`, `attempt_responses` |
 | Simulation | `clinical_simulations`, `simulation_competencies`, `simulation_attempts` |
-| Apprentissage | `student_progress`, `competency_assessments`, `review_cards`, `study_plans`, `study_plan_items` |
+| Apprentissage | `enrollments`, `enrollment_status_events`, `learning_events`, `student_progress`, `competency_assessments`, `review_cards`, `study_plans`, `study_plan_items` |
 | Gamification & attestations | `badges`, `user_badges`, `xp_events`, `certificates` |
 | Tuteur IA | `ai_knowledge_sources`, `ai_knowledge_chunks` (+ `embedding` en migration 0002), `ai_prompt_templates`, `ai_conversations`, `ai_messages` |
 | Facturation | `plans`, `subscriptions`, `payments` |
@@ -97,6 +97,8 @@ Corriger une leçon publiée = créer la version `n+1`, la faire relire, la publ
 | `0002_pgvector` | Colonne `embedding vector(1536)` + index HNSW | `0002_pgvector_down.sql` |
 | `0003_business_rules` | Phase 1.1 : relecteurs et formateurs **habilités** (permission vérifiée par déclencheur), validation pratique limitée au formateur global ou de l'établissement de l'apprenant, isolation des contenus privés d'établissement | `0003_business_rules_down.sql` |
 | `0004` → `0009` | Identité, éditions, versions de modules, médias protégés (0007), rôle d'analyse `media:scan` (0008), séparation des rôles PostgreSQL D14 (0009) — détails dans les documents de validation de chaque étape | fichiers `*_down.sql` |
+| `0011_media_attach_version_lock` | 2.2.4 (E1-1) : `nl_media_attach` / `nl_media_detach` verrouillent la version de leçon (`FOR NO KEY UPDATE`) avant tout accès au rattachement ; ordre version → média | `0011_media_attach_version_lock_down.sql` (corps de 0010) |
+| `0012_enrollment_learning_journey` | 2.2.4 : `enrollments` étendue (`pending`, `active`, `suspended`, `completed`, `revoked` ; origine ; juridiction dérivée ; acteurs et dates ; une inscription vivante par programme ; révocation terminale) ; `enrollment_status_events` (journal en ajout seul, motif) ; `program_release_retractions` (retrait pour sécurité) ; `program_enrollment_policies` (admissibilité juridictionnelle) ; `student_progress` unique par inscription, `first_viewed_at` ; `nl_learning_access` (autorisation unique) ; fonctions contrôlées `nl_enroll`, `nl_enrollment_transition`, `nl_learning_record`, `nl_release_retract`, `nl_program_set_enrollment_policy` — [validation](VALIDATION-PHASE2.2.4.md) | `0012_enrollment_learning_journey_down.sql` (**refusé** si des données créées sous 0012 existent) |
 | `0010_media_editorial_permissions` | 2.2.3-e : permission **`media:legal_hold`** (rôle `admin` seulement, garde par déclencheur) ; journal `media_legal_hold_events` en ajout seul ; fonctions contrôlées `nl_media_attach`, `nl_media_detach`, `nl_media_set_legal_hold` (SECURITY DEFINER, `search_path` fixé, EXECUTE accordé à `nl_api` seulement) ; `nl_api` reste sans écriture directe sur `lesson_version_media` et `legal_hold` | `0010_media_editorial_permissions_down.sql` (refusé si le journal contient des événements) |
 
 Les révisions Alembic exécutent les fichiers SQL versionnés (ADR-0002) via `exec_driver_sql` (envoi brut, sans interprétation des `%` ni découpage). En Phase 2, les modèles SQLAlchemy sont écrits pour correspondre au schéma et un test `alembic check` garantit l'absence de divergence ; les migrations suivantes peuvent alors être auto-générées puis relues.

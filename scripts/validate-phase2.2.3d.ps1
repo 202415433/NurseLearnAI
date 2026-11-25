@@ -51,7 +51,7 @@ function HttpCode([string]$uri, [hashtable]$headers = @{}) {
 Log "NurseLearn AI — validation 2.2.3-d (diffusion sécurisée des médias) — $(Get-Date -Format o)"
 $branch = git branch --show-current 2>$null
 Log "Git : $branch @ $(git rev-parse --short HEAD 2>$null)"
-Result "branche_2_2_3d" ($branch -like "phase-2.2.3[d-z]*") $branch
+Result "branche_2_2_3d" ($branch -like "phase-2.2.3[d-z]*" -or $branch -match '^phase-2\.2\.[4-9]') $branch
 $dirty = (git status --porcelain --untracked-files=no 2>$null | Where-Object { $_ -notmatch 'docs/validation-logs' }) -join " "
 Result "git_sans_modification_locale" ([string]::IsNullOrWhiteSpace($dirty)) $dirty
 # 2.2.3-d n'ajoute aucune migration ; une étape ultérieure (0010, 2.2.3-e) peut en AJOUTER, jamais en modifier.

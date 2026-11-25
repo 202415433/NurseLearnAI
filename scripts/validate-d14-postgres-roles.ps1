@@ -44,7 +44,7 @@ function NewSecret { $b = New-Object byte[] 24; [System.Security.Cryptography.Ra
 Log "NurseLearn AI — validation D14 (rôles PostgreSQL) — $(Get-Date -Format o)"
 $branch = git branch --show-current 2>$null
 Log "Git : $branch @ $(git rev-parse --short HEAD 2>$null)"
-Result "branche_d14" ($branch -like "security-d14*" -or $branch -like "security-r3*" -or $branch -like "phase-2.2.3[d-z]*") $branch
+Result "branche_d14" ($branch -like "security-d14*" -or $branch -like "security-r3*" -or $branch -like "phase-2.2.3[d-z]*" -or $branch -match '^phase-2\.2\.[4-9]') $branch
 $dirty = (git status --porcelain --untracked-files=no 2>$null | Where-Object { $_ -notmatch 'docs/validation-logs' }) -join " "
 Result "git_sans_modification_locale" ([string]::IsNullOrWhiteSpace($dirty)) $dirty
 $hist = (git diff --diff-filter=MD --name-only origin/main...HEAD -- database/schema 2>$null) -join " "
@@ -138,7 +138,7 @@ Result "migration_0009_appliquee" ($rev -match '^(0009|00[1-9][0-9])_') $rev
 $migrate = (docker compose ps -a migrate --format "{{.ExitCode}}" 2>$null | Select-Object -First 1)
 Result "migrations_par_le_conteneur_migrate" ("$migrate".Trim() -eq "0") "code de sortie=$migrate"
 $verify = (docker compose exec -T postgres psql -U $PGU -d $PGDB -X -q -v ON_ERROR_STOP=1 -f /database/checks/verify_head.sql 2>&1 | Out-String)
-Result "schema_tete_verifie_avec_d14" ($verify -match "OK : 7[56] tables") (($verify -split "`n" | Select-String "OK :|ERR|ERREUR|EXCEPTION") -join " ")
+Result "schema_tete_verifie_avec_d14" ($verify -match "OK : 7[569] tables") (($verify -split "`n" | Select-String "OK :|ERR|ERREUR|EXCEPTION") -join " ")
 
 $roles = Psql "SELECT string_agg(rolname || ':' || rolsuper || '/' || rolcreatedb || '/' || rolcreaterole || '/' || rolbypassrls || '/' || rolcanlogin, ' ' ORDER BY rolname) FROM pg_roles WHERE rolname IN ('nl_owner', 'nl_api', 'nl_media_scanner')"
 Result "roles_sans_privilege" ($roles -eq "nl_api:false/false/false/false/true nl_media_scanner:false/false/false/false/true nl_owner:false/false/false/false/false") $roles

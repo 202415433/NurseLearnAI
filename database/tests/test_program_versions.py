@@ -10,7 +10,7 @@ from __future__ import annotations
 import os
 
 import pytest
-from conftest import SCHEMA, Db, SqlError, build_db, new_id
+from conftest import MIGRATIONS, SCHEMA, Db, SqlError, build_db, new_id
 from editorial import Editorial, EditorialV2, q
 
 UP = SCHEMA / "0006_independent_program_versions.sql"
@@ -646,6 +646,10 @@ def test_catalog_exposes_historical_0005_editions_then_the_new_edition(scratch):
     rel_v1 = ed.release(program, a, ed.manifest((module, [(lesson, {"fr": fr})])))
     ed.publish_release(rel_v1, a, r)
     d.file(UP)
+    # La requête d'exposition du catalogue est celle de l'application, écrite pour le schéma de TÊTE
+    # (2.2.4 : retraits d'édition, 0012) : la base est montée jusqu'à la tête avant de l'interroger.
+    for later in MIGRATIONS[MIGRATIONS.index("0006_independent_program_versions") + 1 :]:
+        d.file(SCHEMA / f"{later}.sql")
 
     exposure = f"SELECT release_id || '|' || module_count FROM ({_exposable_sql()}) e WHERE program_id = '{program}'"
     assert d.sql(exposure) == f"{rel_v1}|1"

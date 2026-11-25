@@ -1,0 +1,303 @@
+﻿# =============================================================================
+# NurseLearn AI — Validation de la phase 2.2.4 (inscriptions pédagogiques et parcours apprenant)
+# Usage (PowerShell, à la racine du dépôt C:\NurseLearnAI-git, branche phase-2.2.4-enrollment-learning-journey) :
+#   powershell -ExecutionPolicy Bypass -File .\scripts\validate-phase2.2.4.ps1
+#
+# 0. état Git : migrations historiques inchangées, seules 0011 et 0012 ajoutées ; fichiers présents ;
+# 1. INVENTAIRE avant toute modification : volumes, compteurs PostgreSQL, objets S3 ;
+# 2. non-régression complète : scripts\validate-phase2.2.3e.ps1 -Stage e3 (2.2.3-e → 2.2.3-d → R3 → D14 →
+#    2.2.3-c … 1.2, 24 parcours médias, sauvegarde et restauration isolée) ; la pile est reconstruite et
+#    le conteneur `migrate` applique 0011 et 0012 ;
+# 3. migrations 0011 (E1-1) et 0012 : en-tête, verify_head (79 tables), privilèges (aucune écriture directe
+#    de l'API sur les inscriptions, la progression et l'historique), fonctions contrôlées ;
+# 4. services : PostgreSQL et rôles (D14), Redis, RustFS, ClamAV (signatures fraîches), diffusion, Web ;
+# 5. pytest sur la pile réelle : TOUTE la suite PostgreSQL (dont concurrence E1-1, 0012, D14) et TOUTE la
+#    suite API (dont inscriptions, adversariaux, D3-6, diffusion, R3 RustFS réel, ClamAV réel) ; Ruff, mypy ;
+# 6. Web : typecheck, lint, format, Vitest, build, aucun secret côté navigateur ;
+# 7. données FICTIVES non médicales (scripts/e2e_learning_setup.py) et 22 parcours apprenant Playwright + axe
+#    (Google Chrome), captures dans docs\validation-logs\captures-2.2.4-<date> ;
+# 8. intégrité : aucun volume, aucune donnée, aucun objet perdu ; aucune publication médicale ; pilote PAB
+#    en brouillon ; aucune URL publique ni présignée.
+# Ne supprime aucun volume ni aucune donnée. Journal : docs\validation-logs\phase2.2.4-<date>.log
+# =============================================================================
+$ErrorActionPreference = "Continue"
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$OutputEncoding = New-Object System.Text.UTF8Encoding $false
+
+$root = (Get-Location).Path
+if (-not (Test-Path "$root\compose.yaml")) { Write-Error "Lancer depuis la racine du dépôt (C:\NurseLearnAI-git)."; exit 2 }
+if (-not (Test-Path "$root\.env")) { Write-Error ".env absent."; exit 2 }
+$logDir = Join-Path $root "docs\validation-logs"
+New-Item -ItemType Directory -Force $logDir | Out-Null
+$stamp = Get-Date -Format "yyyyMMdd-HHmmss"
+$log = Join-Path $logDir "phase2.2.4-$stamp.log"
+$results = [ordered]@{}
+$secrets = @()
+
+function Mask([string]$text) { foreach ($s in $script:secrets) { if ($s -and $s.Length -ge 6) { $text = $text.Replace($s, "***") } }; return $text }
+function Log([string]$msg) { $line = Mask $msg; Write-Host $line; Add-Content -Path $script:log -Value $line -Encoding UTF8 }
+function Result([string]$name, [bool]$ok, [string]$detail = "") {
+    $script:results[$name] = $ok
+    $tag = if ($ok) { "PASS" } else { "FAIL" }
+    Log "    => [$tag] $name $detail"
+}
+function ReadEnv {
+    $vars = @{}
+    Get-Content "$root\.env" | Where-Object { $_ -match '^\s*[A-Z0-9_]+=' } | ForEach-Object { $k, $v = $_ -split '=', 2; $vars[$k.Trim()] = $v.Trim() }
+    return $vars
+}
+function Json([string]$raw) { try { return (($raw -split "`n" | Where-Object { $_ -match '^\s*\{' } | Select-Object -Last 1) | ConvertFrom-Json) } catch { return $null } }
+
+Log "NurseLearn AI — validation 2.2.4 (inscriptions pédagogiques et parcours apprenant) — $(Get-Date -Format o)"
+$branch = git branch --show-current 2>$null
+Log "Git : $branch @ $(git rev-parse --short HEAD 2>$null)"
+Result "branche_2_2_4" ($branch -like "phase-2.2.4*") $branch
+$dirty = (git status --porcelain --untracked-files=no 2>$null | Where-Object { $_ -notmatch 'docs/validation-logs' }) -join " "
+Result "git_sans_modification_locale" ([string]::IsNullOrWhiteSpace($dirty)) $dirty
+$hist = (git diff --diff-filter=MD --name-only origin/main...HEAD -- database/schema services/api/alembic/versions 2>$null) -join " "
+Result "migrations_historiques_inchangees" ([string]::IsNullOrWhiteSpace($hist)) $hist
+$added = @(git diff --diff-filter=A --name-only origin/main...HEAD -- database/schema services/api/alembic/versions 2>$null | Sort-Object) -join " "
+$expected = @(
+    "database/schema/0011_media_attach_version_lock.sql", "database/schema/0011_media_attach_version_lock_down.sql",
+    "database/schema/0012_enrollment_learning_journey.sql", "database/schema/0012_enrollment_learning_journey_down.sql",
+    "services/api/alembic/versions/0011_media_attach_version_lock.py", "services/api/alembic/versions/0012_enrollment_learning_journey.py"
+) | Sort-Object
+Result "seules_migrations_ajoutees_0011_0012" ($added -eq ($expected -join " ")) $added
+$files = @(
+    "services\api\app\domains\learning\access.py", "services\api\app\domains\learning\router.py", "services\api\app\domains\learning\manage.py",
+    "database\tests\test_e1_1_attach_lock.py", "database\tests\test_enrollments_learning_journey.py",
+    "services\api\tests\api\test_learning.py", "services\api\tests\api\test_learning_adversarial.py",
+    "apps\web\app\[locale]\apprendre\page.tsx", "apps\web\app\[locale]\apprendre\formations\[id]\lecons\[lessonId]\page.tsx",
+    "apps\web\app\[locale]\etablissement\[org]\inscriptions\page.tsx", "apps\web\e2e\apprentissage.spec.ts",
+    "scripts\e2e_learning_setup.py", "docs\PHASE2.2.4-PLAN.md", "docs\VALIDATION-PHASE2.2.4.md", "docs\PHASE2.3-READINESS.md"
+)
+$missing = @($files | Where-Object { -not (Test-Path -LiteralPath (Join-Path $root $_)) })
+Result "fichiers_2_2_4_presents" ($missing.Count -eq 0) "absents=$($missing -join ',')"
+
+$envVars = ReadEnv
+foreach ($k in $envVars.Keys) { if ($k -match 'PASSWORD|SECRET|SIGNING|TOKEN|API_KEY' -and $envVars[$k]) { $script:secrets += $envVars[$k] } }
+$PGU = $envVars['POSTGRES_USER']; if (-not $PGU) { $PGU = "nurselearn" }
+$PGDB = $envVars['POSTGRES_DB']; if (-not $PGDB) { $PGDB = "nurselearn" }
+$PGPW = $envVars['POSTGRES_PASSWORD']
+$S3AK = if ($envVars['S3_ACCESS_KEY']) { $envVars['S3_ACCESS_KEY'] } else { "nurselearn" }
+$rootSk = $envVars['S3_SECRET_KEY']
+function Psql([string]$sql, [string]$db = $PGDB) { (docker compose exec -T postgres psql -U $PGU -d $db -X -q -At -c $sql 2>&1 | ForEach-Object { "$_" }) -join " " }
+function Ops([string]$opt) { (docker compose run --rm --no-deps -T s3-init python -m app.ops.s3_provision $opt 2>&1 | ForEach-Object { "$_" }) -join "`n" }
+$COUNTS = "SELECT (SELECT count(*) FROM users) || ' ' || (SELECT count(*) FROM user_roles) || ' ' || (SELECT count(*) FROM organizations) || ' ' || (SELECT count(*) FROM programs) || ' ' || (SELECT count(*) FROM lesson_versions) || ' ' || (SELECT count(*) FROM program_releases) || ' ' || (SELECT count(*) FROM media_assets) || ' ' || (SELECT count(*) FROM enrollments) || ' ' || (SELECT count(*) FROM learning_events) || ' ' || (SELECT count(*) FROM audit_logs)"
+
+# -----------------------------------------------------------------------------
+# 1. Inventaire AVANT modification
+# -----------------------------------------------------------------------------
+Log ""; Log ">>> Inventaire avant validation"
+$volsBefore = @(docker volume ls --format "{{.Name}}" 2>$null | Where-Object { $_ -like "nurselearn*" } | Sort-Object)
+Log "    volumes : $($volsBefore -join ', ')"
+docker compose up -d --wait postgres s3 2>&1 | Out-Null
+$countsBefore = Psql $COUNTS
+$publishedBefore = Psql "SELECT count(*) FROM programs WHERE status = 'published'"
+Log "    programmes publiés (base de développement) : $publishedBefore"
+Log "    base (users user_roles organizations programs lesson_versions program_releases media_assets enrollments learning_events audit_logs) = $countsBefore"
+docker compose build s3-init 2>&1 | Out-Null
+$invBefore = Json (Ops "--inventory")
+Log "    objets S3 : $(if ($invBefore) { $invBefore | ConvertTo-Json -Compress } else { 'illisible' })"
+
+# -----------------------------------------------------------------------------
+# 2. Non-régression complète : 2.2.3-e (e3) → 2.2.3-d → R3 → D14 → … → 1.2
+# -----------------------------------------------------------------------------
+Log ""; Log ">>> Non-régression : scripts\validate-phase2.2.3e.ps1 -Stage e3 (et toute la chaîne antérieure)"
+$regStart = Get-Date
+powershell -ExecutionPolicy Bypass -File "$root\scripts\validate-phase2.2.3e.ps1" -Stage e3 | Out-Null
+$reg = Get-ChildItem "$logDir\phase2.2.3e-*.log" | Where-Object { $_.CreationTime -ge $regStart } | Sort-Object LastWriteTime | Select-Object -Last 1
+if (-not $reg) {
+    Result "non_regression_2_2_3e_et_anterieures" $false "aucun nouveau journal"
+} else {
+    $summary = Select-String -Path $reg.FullName -Pattern "^Total : (\d+) contrôles 2\.2\.3-e e3.*, (\d+) échec" | Select-Object -Last 1
+    $fails = if ($summary) { [int]$summary.Matches[0].Groups[2].Value } else { -1 }
+    Select-String -Path $reg.FullName -Pattern "=> \[FAIL\]" | ForEach-Object { Log "    $($_.Line.Trim())" }
+    Result "non_regression_2_2_3e_et_anterieures" ($fails -eq 0) "$($summary.Line) — journal $($reg.Name)"
+    foreach ($l in (Select-String -Path $reg.FullName -Pattern "playwright_24_parcours|non_regression_2_2_3d|restauration_isolee_conforme|tests_diffusion_non_regression" | ForEach-Object { $_.Line.Trim() })) { Log "    $l" }
+}
+
+# -----------------------------------------------------------------------------
+# 3. Migrations 0011 (E1-1) et 0012 ; privilèges
+# -----------------------------------------------------------------------------
+Log ""; Log ">>> Migrations 0011 et 0012, privilèges PostgreSQL"
+docker compose --profile media up -d --wait 2>&1 | Out-Null
+$rev = Psql "SELECT version_num FROM alembic_version"
+Result "migration_0012_appliquee" ($rev -eq "0012_enrollment_learning_journey") $rev
+$verify = (docker compose exec -T postgres psql -U $PGU -d $PGDB -X -q -v ON_ERROR_STOP=1 -f /database/checks/verify_head.sql 2>&1 | ForEach-Object { "$_" }) -join " "
+Result "verify_head_79_tables" ($verify -match "OK : 79 tables") (($verify -replace '\s+', ' ').Trim())
+$lock = Psql "SELECT bool_and(position('FOR NO KEY UPDATE' IN prosrc) > 0 AND position('FOR NO KEY UPDATE' IN prosrc) < position('lesson_version_media' IN prosrc)) FROM pg_proc WHERE proname IN ('nl_media_attach','nl_media_detach')"
+Result "e1_1_verrou_de_version_en_tete" ($lock -eq "t") $lock
+$writes = Psql "SELECT count(*) FROM unnest(ARRAY['enrollments','student_progress','learning_events','enrollment_status_events','program_release_retractions','program_enrollment_policies']) t, unnest(ARRAY['INSERT','UPDATE','DELETE','TRUNCATE']) p WHERE has_table_privilege('nl_api', t, p)"
+Result "api_sans_ecriture_directe_apprentissage" ($writes -eq "0") "droits d'écriture de nl_api = $writes"
+$fns = Psql "SELECT string_agg(proname || ':' || prosecdef || ':' || has_function_privilege('nl_api', oid, 'EXECUTE') || ':' || has_function_privilege('public', oid, 'EXECUTE') || ':' || pg_get_userbyid(proowner), ',' ORDER BY proname) FROM pg_proc WHERE proname IN ('nl_enroll','nl_enrollment_transition','nl_learning_record','nl_release_retract','nl_program_set_enrollment_policy')"
+Result "fonctions_controlees_0012" ($fns -eq "nl_enroll:true:true:false:nl_owner,nl_enrollment_transition:true:true:false:nl_owner,nl_learning_record:true:true:false:nl_owner,nl_program_set_enrollment_policy:true:true:false:nl_owner,nl_release_retract:true:true:false:nl_owner") $fns
+$roles = Psql "SELECT count(*) FROM roles"
+$newPerms = Psql "SELECT count(*) FROM permissions WHERE code LIKE 'enroll%' OR code LIKE 'learning:%' AND code <> 'learning:participate'"
+Result "aucun_nouveau_role_ni_permission" ($newPerms -eq "0") "rôles=$roles ; permissions d'inscription ajoutées=$newPerms (gestion par cohort:manage)"
+
+# -----------------------------------------------------------------------------
+# 4. Services de la pile réelle
+# -----------------------------------------------------------------------------
+Log ""; Log ">>> Services : PostgreSQL et rôles, Redis, RustFS, ClamAV, diffusion, Web"
+$states = (docker compose --profile media ps --format '{{.Service}}={{.State}}/{{.Health}}' 2>&1 | Out-String).Trim() -replace "`r?`n", " "
+$needed = @('postgres', 'redis', 's3', 'clamd', 'api', 'media-delivery', 'media-worker', 'web')
+$down = @($needed | Where-Object { $states -notmatch "(^|\s)$_=running/(healthy)?(\s|$)" })
+Result "services_en_fonctionnement" ($down.Count -eq 0) "$states"
+$pgRoles = Psql "SELECT string_agg(rolname || ':' || rolsuper || rolcreaterole || rolcreatedb || rolbypassrls || rolcanlogin, ',' ORDER BY rolname) FROM pg_roles WHERE rolname IN ('nl_owner','nl_api','nl_media_scanner')"
+Result "roles_postgresql_d14" ($pgRoles -eq "nl_api:falsefalsefalsefalsetrue,nl_media_scanner:falsefalsefalsefalsetrue,nl_owner:falsefalsefalsefalsefalse") $pgRoles
+$rp = (docker compose exec -T redis sh -c 'redis-cli -a "$REDIS_PASSWORD" --no-auth-warning ping' 2>&1 | Out-String).Trim()
+Result "redis_disponible" ($rp -eq "PONG") $rp
+$s3 = Json (Ops "--inventory")
+Result "rustfs_disponible" ($null -ne $s3) ""
+$sc = Json ((docker compose exec -T media-worker python -m app.workers.media_scan --self-check 2>&1 | Out-String))
+Result "clamav_signatures_fraiches" ($sc -and $sc.signatures_fresh -eq $true) "moteur=$($sc.engine_version) signatures=$($sc.signature_version) ($($sc.signature_age_hours) h)"
+
+# -----------------------------------------------------------------------------
+# 5. pytest (suites complètes), Ruff, mypy — pile réelle (PostgreSQL, Redis, RustFS, ClamAV)
+# -----------------------------------------------------------------------------
+Log ""; Log ">>> pytest : suites PostgreSQL et API complètes ; Ruff ; mypy"
+Psql "DROP DATABASE IF EXISTS nl_validation_224 WITH (FORCE)" "postgres" | Out-Null
+Psql "CREATE DATABASE nl_validation_224" "postgres" | Out-Null
+$cid = (docker create -v "${root}:/repo" -w /repo --network nurselearn_default `
+    -e "DATABASE_URL=postgresql+asyncpg://${PGU}:${PGPW}@postgres:5432/nl_validation_224" `
+    -e "REDIS_URL=redis://:$($envVars['REDIS_PASSWORD'])@redis:6379/0" `
+    -e NL_TEST_S3_ENDPOINT=http://s3:9000 -e NL_TEST_S3_KIND=rustfs -e "S3_ACCESS_KEY=$S3AK" -e "S3_SECRET_KEY=$rootSk" `
+    -e NL_TEST_CLAMD_HOST=clamd -e NL_TEST_CLAMD_PORT=3310 -e "NL_TEST_SCANNER_PASSWORD=$($envVars['MEDIA_SCANNER_DB_PASSWORD'])" `
+    -e MAILPIT_URL=http://mailpit:8025 -e SMTP_HOST=mailpit -e SMTP_PORT=1025 `
+    -e "API_DB_PASSWORD=$($envVars['API_DB_PASSWORD'])" -e "NL_TEST_API_PASSWORD=$($envVars['API_DB_PASSWORD'])" -e "NL_TEST_ADMIN_DATABASE_URL=postgresql+psycopg://${PGU}:${PGPW}@postgres:5432/nl_validation_224" `
+    -e NL_TEST_PGHOST=postgres -e NL_TEST_PGPORT=5432 -e NL_TEST_PGUSER=$PGU -e PGPASSWORD=$PGPW -e PYTHONDONTWRITEBYTECODE=1 -e DEBIAN_FRONTEND=noninteractive `
+    python:3.12-slim sh -c "apt-get update -qq >/dev/null && apt-get install -y -qq postgresql-client >/dev/null && cd services/api && pip install -q --disable-pip-version-check --root-user-action=ignore -e '.[dev]' && alembic upgrade head && python -m app.seed && cd /repo && python -m pytest -v -rs -p no:cacheprovider -p no:logging database/tests ; a=`$? ; cd /repo/services/api && DATABASE_URL=postgresql+asyncpg://nl_api:$($envVars['API_DB_PASSWORD'])@postgres:5432/nl_validation_224 python -m pytest -v -rs -p no:cacheprovider -p no:logging tests ; b=`$? ; cd /repo && ruff check . >/tmp/r 2>&1 ; c=`$? ; ruff format --check . >>/tmp/r 2>&1 ; d=`$? ; tail -n 3 /tmp/r ; cd services/api && mypy app >/tmp/m 2>&1 ; e=`$? ; tail -n 1 /tmp/m ; echo NL_CODES=`$a/`$b/`$c/`$d/`$e ; [ `$a -eq 0 ] && [ `$b -eq 0 ] && exit 0 ; exit 1" 2>&1).Trim()
+docker network connect nurselearn_media-scan $cid 2>&1 | Out-Null
+$pyOut = (docker start -a $cid 2>&1 | Out-String)
+$pyCode = [int](docker inspect -f "{{.State.ExitCode}}" $cid)
+docker rm $cid 2>&1 | Out-Null
+Psql "DROP DATABASE IF EXISTS nl_validation_224 WITH (FORCE)" "postgres" | Out-Null
+$lines = @($pyOut -split "`n" | Where-Object { $_ -match '^\S+::test_.+? (PASSED|FAILED|SKIPPED|ERROR|XFAIL|XPASS)(\s+\[|\s*$)' } | ForEach-Object { $_.Trim() })
+foreach ($l in ($pyOut -split "`n" | Where-Object { $_ -match '^=+ .*(passed|failed|error).* =+$' })) { Log "    $($l.Trim())" }
+foreach ($l in ($lines | Where-Object { $_ -notmatch 'PASSED' })) { Log "    $l" }
+foreach ($l in ($pyOut -split "`n" | Where-Object { $_ -match '^SKIPPED' })) { Log "    $($l.Trim())" }
+$codes = ($pyOut -split "`n" | Where-Object { $_ -match '^NL_CODES=' } | Select-Object -Last 1)
+if ($codes) { Log "    $($codes.Trim()) (base / API / ruff / format / mypy)" }
+function FileTests([string]$file) { @($lines | Where-Object { $_ -match [regex]::Escape($file) }) }
+function AllPassed([object[]]$set, [int]$min) { $set.Count -ge $min -and @($set | Where-Object { $_ -notmatch 'PASSED' }).Count -eq 0 }
+Result "tests_concurrence_e1_1" (AllPassed (FileTests 'test_e1_1_attach_lock.py') 11) "$((FileTests 'test_e1_1_attach_lock.py').Count) tests (dont preuve négative sur une base 0010)"
+Result "tests_sql_inscriptions_0012" (AllPassed (FileTests 'test_enrollments_learning_journey.py') 24) "$((FileTests 'test_enrollments_learning_journey.py').Count) tests"
+Result "tests_d14_roles_postgresql" (AllPassed (FileTests 'test_postgres_roles.py') 10) "$((FileTests 'test_postgres_roles.py').Count) tests"
+Result "tests_api_inscriptions_et_parcours" (AllPassed (FileTests 'test_learning.py') 11) "$((FileTests 'test_learning.py').Count) tests"
+Result "tests_adversariaux_complementaires" (AllPassed (FileTests 'test_learning_adversarial.py') 4) "$((FileTests 'test_learning_adversarial.py').Count) tests (session, compte, PostgreSQL, Redis, secrets)"
+$d36 = @($lines | Where-Object { $_ -match 'test_enrolled_org_learner|test_range_requests_after_enrollment|test_long_stream_is_cut_when_the_enrollment' })
+Result "tests_d3_6_diffusion_aux_inscrits" (AllPassed $d36 3) "$($d36.Count) tests"
+Result "tests_diffusion_non_regression" (AllPassed (FileTests 'test_media_delivery.py') 30) "$((FileTests 'test_media_delivery.py').Count) tests"
+Result "tests_r3_rustfs_reel" (AllPassed (FileTests 'test_s3_identities.py') 9) "$((FileTests 'test_s3_identities.py').Count) tests"
+$skipped = @($lines | Where-Object { $_ -match 'SKIPPED' -and $_ -notmatch 'test_mailpit' })
+Result "aucun_test_ignore_hors_mailpit" ($skipped.Count -eq 0) "$($skipped.Count) ignoré(s)"
+Result "pytest_sans_echec" ($pyCode -eq 0 -and @($lines | Where-Object { $_ -match 'FAILED|ERROR' }).Count -eq 0) "code=$pyCode ; $($lines.Count) tests"
+$c = if ($codes) { ($codes -replace 'NL_CODES=', '').Trim() -split '/' } else { @() }
+Result "ruff_lint_et_format" ($c.Count -eq 5 -and $c[2] -eq "0" -and $c[3] -eq "0") "ruff=$($c[2]) format=$($c[3])"
+Result "mypy" ($c.Count -eq 5 -and $c[4] -eq "0") "mypy=$($c[4])"
+
+# -----------------------------------------------------------------------------
+# 6. Web : typecheck, lint, format, Vitest, build, aucun secret côté navigateur
+# -----------------------------------------------------------------------------
+Log ""; Log ">>> Web : typecheck, lint, format, Vitest, build"
+$webScript = 'npm ci --no-audit --no-fund --silent >/dev/null 2>&1; echo NL_CI=$?; npm run typecheck >/tmp/t 2>&1; echo NL_TYPECHECK=$?; npm run lint >/tmp/l 2>&1; echo NL_LINT=$?; npm run format:check >/tmp/f 2>&1; echo NL_FORMAT=$?; npx vitest run >/tmp/v 2>&1; echo NL_VITEST=$?; grep -E ''Tests '' /tmp/v | sed ''s/^/NL_VT_ALL /''; npx vitest run tests/learning.test.tsx >/tmp/a 2>&1; echo NL_VITEST_LEARNING=$?; grep -E ''Tests '' /tmp/a | sed ''s/^/NL_VT_LEARNING /''; npm run build >/tmp/b 2>&1; echo NL_BUILD=$?; if grep -rlE ''Bearer|MEDIA_DELIVERY|media-delivery|nl_session|API_INTERNAL|nl-media-|X-Amz|presign'' .next/static; then echo NL_BUNDLE=fuite; else echo NL_BUNDLE=propre; fi'
+$w = (docker run --rm -v "${root}:/repo" -v /repo/apps/web/node_modules -v /repo/apps/web/.next -w /repo/apps/web -e NEXT_TELEMETRY_DISABLED=1 -e NO_COLOR=1 -e CI=1 node:22-bookworm sh -c $webScript 2>&1 | Out-String)
+$w = $w -replace "\x1b\[[0-9;]*m", ''
+git checkout -- apps/web/next-env.d.ts 2>$null | Out-Null
+function Step([string]$k) { $m = [regex]::Match($w, "NL_$k=(\S+)"); if ($m.Success) { $m.Groups[1].Value } else { "?" } }
+Result "web_typecheck_lint_format" ((Step "CI") -eq "0" -and (Step "TYPECHECK") -eq "0" -and (Step "LINT") -eq "0" -and (Step "FORMAT") -eq "0") "ci=$(Step 'CI') typecheck=$(Step 'TYPECHECK') lint=$(Step 'LINT') format=$(Step 'FORMAT')"
+$vt = [regex]::Match($w, "NL_VT_ALL\s+Tests\s+(\d+) passed"); $vtFail = [regex]::Match($w, "NL_VT_ALL\s+Tests\s+.*?(\d+) failed")
+$vl = [regex]::Match($w, "NL_VT_LEARNING\s+Tests\s+(\d+) passed")
+Result "web_vitest" ((Step "VITEST") -eq "0" -and $vt.Success -and [int]$vt.Groups[1].Value -ge 77 -and -not $vtFail.Success -and $vl.Success -and [int]$vl.Groups[1].Value -ge 13) "réussis=$($vt.Groups[1].Value) dont parcours apprenant=$($vl.Groups[1].Value)"
+Result "web_build_production" ((Step "BUILD") -eq "0") "build=$(Step 'BUILD')"
+Result "web_aucun_secret_cote_navigateur" ((Step "BUNDLE") -eq "propre") "JavaScript client : $(Step 'BUNDLE')"
+
+# -----------------------------------------------------------------------------
+# 7. Parcours apprenant Playwright + axe sur la pile réelle (données fictives non médicales)
+# -----------------------------------------------------------------------------
+Log ""; Log ">>> 22 parcours apprenant Playwright + axe (pile réelle, Google Chrome)"
+docker compose --profile media up -d --wait --build web 2>&1 | Out-Null
+$fx = Join-Path $env:TEMP "nl-e2e-learning-$stamp"
+New-Item -ItemType Directory -Force $fx | Out-Null
+$setupOut = (docker run --rm --network nurselearn_default -v "${root}:/repo" -v "${fx}:/fixtures" -w /repo `
+    -e API_URL=http://api:8000 -e "ADMIN_DSN=postgresql://${PGU}:${PGPW}@postgres:5432/${PGDB}" `
+    -e "REDIS_URL=redis://:$($envVars['REDIS_PASSWORD'])@redis:6379/0" -e S3_ENDPOINT=http://s3:9000 `
+    -e S3_UPLOADER_KEY=nl-api-uploader -e "S3_UPLOADER_SECRET=$($envVars['S3_API_SECRET_KEY'])" `
+    -e QUARANTINE_BUCKET=nl-media-quarantine -e FIXTURES_DIR=/fixtures -e PYTHONDONTWRITEBYTECODE=1 `
+    python:3.12-slim sh -c "pip install -q --disable-pip-version-check --root-user-action=ignore -e services/api imageio-ffmpeg >/dev/null 2>&1 && python scripts/e2e_learning_setup.py > /fixtures/learning.json" 2>&1 | Out-String)
+$setup = $null
+try { $setup = Get-Content (Join-Path $fx "learning.json") -Raw | ConvertFrom-Json } catch { $setup = $null }
+Result "preparation_donnees_fictives_non_medicales" ($null -ne $setup -and $setup.public.release -and $setup.private.release) "comptes=$(if ($setup) { @($setup.accounts.PSObject.Properties).Count } else { 0 }) $((($setupOut -split "`n") | Select-Object -Last 2) -join ' ')"
+$cap = Join-Path $logDir "captures-2.2.4-$stamp"
+New-Item -ItemType Directory -Force $cap | Out-Null
+$pwScript = 'npm ci --no-audit --no-fund --silent >/dev/null 2>&1; npx playwright install --with-deps chrome >/dev/null 2>&1; echo NL_CHROME=$?; npx playwright test --project=chrome-learning --reporter=list,json; echo NL_PLAYWRIGHT=$?'
+$pw = (docker run --rm --network nurselearn_default -v "${root}:/repo" -v /repo/apps/web/node_modules -v "${fx}:/fixtures" -v "${cap}:/captures" -w /repo/apps/web `
+    -e E2E_BASE_URL=http://web:3000 -e E2E_LEARNING_FILE=/fixtures/learning.json -e E2E_CAPTURES=/captures `
+    -e CI=1 -e NO_COLOR=1 -e PLAYWRIGHT_JSON_OUTPUT_NAME=/captures/resultats-apprentissage.json node:22-bookworm sh -c $pwScript 2>&1 | Out-String)
+$report = $null
+try { $report = Get-Content (Join-Path $cap "resultats-apprentissage.json") -Raw | ConvertFrom-Json } catch { $report = $null }
+$specs = @()
+function Specs($suite) { foreach ($s in @($suite.specs)) { if ($s) { $script:specs += $s } }; foreach ($c in @($suite.suites)) { if ($c) { Specs $c } } }
+if ($report) { foreach ($s in @($report.suites)) { Specs $s } }
+foreach ($s in ($specs | Sort-Object title)) {
+    Result "e2e_apprentissage_$(($s.title -split ' ')[0])" ([bool]$s.ok) $s.title
+    if (-not $s.ok) {
+        $err = @($s.tests | ForEach-Object { $_.results } | ForEach-Object { $_.error.message } | Where-Object { $_ }) | Select-Object -First 1
+        if ($err) { Log ("      " + (($err -split "`n" | Select-Object -First 3) -join ' | ')) }
+    }
+}
+$st = if ($report) { $report.stats } else { $null }
+Result "playwright_22_parcours_sans_echec_ni_saut" ($st -and [int]$st.expected -eq 22 -and [int]$st.unexpected -eq 0 -and [int]$st.skipped -eq 0 -and [int]$st.flaky -eq 0) "réussis=$($st.expected) échecs=$($st.unexpected) sautés=$($st.skipped) instables=$($st.flaky) chrome=$([regex]::Match($pw, 'NL_CHROME=(\d+)').Groups[1].Value)"
+$shots = @(Get-ChildItem $cap -Filter *.png -ErrorAction SilentlyContinue).Count
+Result "captures_desktop_et_mobile" ($shots -ge 11) "$shots captures dans $(Split-Path $cap -Leaf)"
+# Artefacts : aucun mot de passe des comptes fictifs ni secret de la pile dans les captures et rapports.
+$leak = @()
+$pw2 = if ($setup) { @($setup.accounts.PSObject.Properties | ForEach-Object { $_.Value.password }) } else { @() }
+foreach ($f in (Get-ChildItem $cap -File -ErrorAction SilentlyContinue)) {
+    $bytes = [System.IO.File]::ReadAllBytes($f.FullName); $text = [System.Text.Encoding]::UTF8.GetString($bytes)
+    foreach ($s in ($pw2 + $script:secrets)) { if ($s -and $s.Length -ge 12 -and $text.Contains($s)) { $leak += $f.Name } }
+}
+Result "captures_et_rapports_sans_secret" ($leak.Count -eq 0) "fichiers=$(@($leak | Select-Object -Unique) -join ',')"
+# Les éditions fictives quittent le catalogue (archivage motivé) ; inscriptions et historique restent.
+$arch = (docker run --rm --network nurselearn_default -v "${root}:/repo" -v "${fx}:/fixtures" -w /repo `
+    -e API_URL=http://api:8000 -e ADMIN_DSN=unused -e PYTHONDONTWRITEBYTECODE=1 `
+    python:3.12-slim sh -c "pip install -q --disable-pip-version-check --root-user-action=ignore -e services/api >/dev/null 2>&1 && python scripts/e2e_learning_setup.py --archive /fixtures/learning.json" 2>&1 | Out-String)
+Result "editions_fictives_archivees" ($arch -match '"archived"') (($arch -split "`n" | Select-Object -Last 1).Trim())
+Remove-Item -LiteralPath $fx -Recurse -Force -ErrorAction SilentlyContinue
+Result "fichiers_temporaires_retires" (-not (Test-Path -LiteralPath $fx)) ""
+
+# -----------------------------------------------------------------------------
+# 8. Intégrité et garde-fous
+# -----------------------------------------------------------------------------
+Log ""; Log ">>> Intégrité"
+$volsAfter = @(docker volume ls --format "{{.Name}}" 2>$null | Where-Object { $_ -like "nurselearn*" })
+$lostVols = @($volsBefore | Where-Object { $_ -notin $volsAfter })
+Result "aucun_volume_supprime" ($lostVols.Count -eq 0) "avant=$($volsBefore.Count) après=$($volsAfter.Count) disparus=$($lostVols -join ',')"
+$countsAfter = Psql $COUNTS
+$b = "$countsBefore" -split ' '; $a = "$countsAfter" -split ' '
+$lost = 0; for ($i = 0; $i -lt $b.Count; $i++) { if ([int64]$a[$i] -lt [int64]$b[$i]) { $lost++ } }
+Result "aucune_donnee_perdue" ($a.Count -eq 10 -and $lost -eq 0) "avant=[$countsBefore] après=[$countsAfter]"
+$integrity = Psql "SELECT (SELECT count(*) FROM enrollments e WHERE NOT EXISTS (SELECT 1 FROM program_releases r WHERE r.id = e.release_id AND r.program_id = e.program_id)) || ' ' || (SELECT count(*) FROM (SELECT user_id, program_id FROM enrollments WHERE status IN ('pending','active','suspended','withdrawn') GROUP BY 1, 2 HAVING count(*) > 1) d) || ' ' || (SELECT count(*) FROM student_progress WHERE first_viewed_at > last_activity_at) || ' ' || (SELECT count(*) FROM enrollments WHERE status = 'revoked' AND revoked_at IS NULL)"
+Result "integrite_inscriptions_et_progression" ($integrity -eq "0 0 0 0") "édition incohérente / doublons vivants / dates / révocations sans date = $integrity"
+$invAfter = Json (Ops "--inventory")
+$objLost = 0
+if ($invBefore -and $invAfter) { foreach ($p in $invBefore.PSObject.Properties) { if ($p.Name -ne 'ok' -and [int]$invAfter.($p.Name) -lt [int]$p.Value) { $objLost++ } } } else { $objLost = -1 }
+Result "aucun_objet_s3_perdu" ($objLost -eq 0) "avant=$($invBefore | ConvertTo-Json -Compress) après=$($invAfter | ConvertTo-Json -Compress)"
+$publishedAfter = Psql "SELECT count(*) FROM programs WHERE status = 'published'"
+Result "aucun_programme_laisse_publie" ($publishedAfter -eq $publishedBefore) "programmes publiés avant=$publishedBefore après=$publishedAfter (éditions fictives archivées)"
+$med = Psql "SELECT count(*) FROM programs WHERE is_medical AND status = 'published'"
+Result "aucun_programme_medical_publie" ($med -eq "0") "programmes médicaux publiés = $med"
+$pilot = Psql "SELECT status FROM programs WHERE code = 'pab-qc-socle'"
+Result "pilote_pab_en_brouillon" ($pilot -eq "draft") $pilot
+$presign = (git grep -n -E "generate_presigned|presigned_url|PublicRead|public-read" -- services apps 2>$null | Where-Object { $_ -notmatch 'tests/' }) -join " "
+Result "aucune_url_publique_ni_presignee" ([string]::IsNullOrWhiteSpace($presign)) $presign
+$hard = (git grep -n -i -E 'pab-qc|CA-QC|prepose' -- apps/web/app apps/web/lib apps/web/components services/api/app/domains/learning 2>$null) -join " "
+Result "aucune_juridiction_ni_metier_code_en_dur" ([string]::IsNullOrWhiteSpace($hard)) $hard
+
+Log ""; Log "================ SYNTHÈSE 2.2.4 ================"
+$fail = 0
+foreach ($k in $results.Keys) { $tag = if ($results[$k]) { "PASS" } else { "FAIL"; $fail++ }; Log ("{0,-55} {1}" -f $k, $tag) }
+Log ("Total : {0} contrôles 2.2.4 (+ non-régression 2.2.3-e e3, 2.2.3-d, R3, D14, 2.2.3-c, 2.2.3-b, 2.2.3-a, 2.2.2-c, 2.2.2-b, 2.2.2-a, 2.2.1, 2.1, 1.2), {1} échec(s)" -f $results.Count, $fail)
+Log "Journal : $log"
+if ($fail -gt 0) { exit 1 } else { exit 0 }

@@ -1,0 +1,239 @@
+# Validation — Phase 2.2.4 : inscriptions pédagogiques et parcours apprenant
+
+> Branche `phase-2.2.4-enrollment-learning-journey` (depuis `main` @ `529946a`). Développement **local** :
+> aucun push ni fusion sans nouvelle autorisation. Plan et décisions : [PHASE2.2.4-PLAN.md](PHASE2.2.4-PLAN.md).
+> Matrice des droits : [MATRICE-PERMISSIONS.md](MATRICE-PERMISSIONS.md). Suite : [PHASE2.3-READINESS.md](PHASE2.3-READINESS.md).
+> **Le système n'est pas prêt pour la production** (§ 12).
+
+## 1. Sous-lots et points de contrôle
+
+| Sous-lot | Contenu | Point de contrôle |
+|---|---|---|
+| A — modèle et invariants | 0011 (E1-1), 0012 (inscriptions, retraits d'édition, admissibilité, journal, progression, autorisation unique), fonctions contrôlées | **Atteint** : 217 tests PostgreSQL (dont 11 E1-1 et 24 de 0012), chaîne Alembic, D14, `verify_head` (79 tables) |
+| B — API | `/api/v1/learning/*`, gestion d'établissement, retrait de sécurité, règle d'admissibilité, `media-delivery` sur la politique unique (D3-6) | **Atteint** : 256 tests API (dont 11 + 4 adversariaux, 3 D3-6), aucun contournement constaté |
+| C — interfaces | tableau de bord, catalogue, formation, leçon, gestion des inscriptions ; FR/EN ; accessibilité | **Atteint** : Vitest 77/77 (13 nouveaux), typecheck, lint, format |
+| D — validation | 25 cas adversariaux, 22 parcours Playwright + axe, CI, script Windows, documentation | Local **atteint** (22/22) ; **Windows : à exécuter** (`scripts\validate-phase2.2.4.ps1`) ; CI : après autorisation de push |
+
+## 2. Correction E1-1 (migration 0011)
+
+**Défaut** : `nl_media_attach` / `nl_media_detach` (0010) lisaient l'état de la version de leçon sans la
+verrouiller ; la clé étrangère de `lesson_version_media` ne prend qu'un verrou `KEY SHARE`, qui **ne bloque
+pas** la mise à jour de `status` (`FOR NO KEY UPDATE`). Un appel direct avec les identifiants de l'API,
+concurrent d'une soumission, pouvait rattacher un média à une version en cours de gel.
+
+**Correction** : chaque fonction commence par `SELECT … FOR NO KEY UPDATE` sur la version (le verrou d'une
+transition). Ordre unique **version de leçon → média** (identique à la soumission). `FOR NO KEY UPDATE` ne
+bloque pas les clés étrangères de la progression ni de l'historique. Droits, codes et sémantique de 0010
+inchangés ; le retour arrière restaure les corps de 0010.
+
+**Preuves** (`database/tests/test_e1_1_attach_lock.py`, connexions `nl_api` réelles concurrentes, attente de
+verrou observée dans `pg_stat_activity`) :
+
+| # | Scénario | Résultat |
+|---|---|---|
+| 1 | Rattachement pendant un gel non validé | attend le verrou, puis refus `not_draft` ; aucun lien |
+| 1 bis | Gel pendant un rattachement non validé | le gel attend, relit le lien, refuse un média non sain (`media_not_clean`) |
+| 2 | Détachement pendant un gel | attend, puis refus `not_draft` ; lien conservé |
+| 3 | Deux rattachements concurrents (même média / deux médias) | sérialisés ; idempotent (`false`) / les deux liens créés ; aucune erreur de clé |
+| 4 | Rattachement inter-établissements | refus `organization_scope` sous verrou |
+| 5 | Version publiée | rattachement et détachement refusés (`not_draft`) |
+| 6 | Annulation transactionnelle | aucun lien ; verrou libéré (la soumission aboutit) |
+| 7 | Écriture directe `nl_api` | `permission denied` (INSERT, UPDATE, DELETE) |
+| — | **Preuve négative** sur une base arrêtée à 0010 | la même course **réussit** : média rattaché après le gel (défaut démontré) |
+
+**E1-1 est corrigé** (preuves ci-dessus ; contrôle `verify_head` et script Windows).
+
+## 3. Nouvelles migrations
+
+| Migration | Objet | Dépendances | Retour arrière |
+|---|---|---|---|
+| `0011_media_attach_version_lock` | E1-1 : verrou de version dans 2 fonctions | 0010 | corps de 0010 restaurés ; aucune donnée touchée |
+| `0012_enrollment_learning_journey` | inscriptions étendues, `program_release_retractions`, `program_enrollment_policies`, `enrollment_status_events`, progression par inscription, `nl_learning_access`, 5 fonctions `SECURITY DEFINER` | 0005, 0006 (éditions, `nl_release_lessons`), 0009 (D14 : `nl_owner`, `nl_enforce_ownership`) | **refusé** dès qu'une donnée créée sous 0012 existe ; sinon restauration exacte (contraintes `enrollments_*` d'origine, garde de 0006, unicités 0001) |
+
+Aucune migration historique modifiée (contrôle `git diff --diff-filter=MD origin/main...HEAD`). 0012 réutilise
+`enrollments`, `learning_events` et `student_progress` : trois tables seulement pour des concepts absents.
+
+## 4. Modèle des inscriptions
+
+| Champ | Rôle |
+|---|---|
+| `user_id`, `program_id`, `release_id` | apprenant, programme, **édition précise** (clé composée avec le programme) |
+| `organization_id`, `cohort_id` | établissement (et cohorte) de rattachement, si applicable |
+| `jurisdiction_id` | **dérivée** du métier du programme par la garde (jamais fournie) |
+| `origin`, `enrolled_by` | `self` / `organization` / `platform` ; acteur de la création (posé depuis `nl.actor_id`) |
+| `status` | `pending`, `active`, `suspended`, `completed`, `revoked` (+ `withdrawn` historique de 0005) |
+| `enrolled_at`, `activated_at`, `suspended_at`, `completed_at`, `revoked_at`, `revoked_by` | dates et acteur de révocation |
+| `last_lesson_id`, `last_block_id`, `last_activity_at` | reprise (point de reprise vérifié dans l'édition) |
+| `enrollment_status_events` | journal en ajout seul : de → vers, motif (5–1000), acteur, établissement |
+
+Unicité : une seule inscription **vivante** (`pending`, `active`, `suspended`, `withdrawn`) par apprenant et
+programme (`ux_enrollments_live`) ; concurrence démontrée (6 inscriptions simultanées → 1 ligne).
+Aucune suppression (`DELETE` refusé) ; une révocation est terminale.
+
+## 5. Matrice des transitions
+
+| De \ Vers | active | suspended | completed | revoked | withdrawn | Qui |
+|---|---|---|---|---|---|---|
+| création | ✓ | — | — | — | — | apprenant (public gratuit), responsable, plateforme |
+| création `pending` | — | — | — | — | — | responsable, plateforme |
+| pending | ✓ | ✗ | ✗ | ✓ | ✗ | responsable (`cohort:manage` de la portée) |
+| active | — | ✓ (motif) | ✓ (serveur : 100 % des leçons) | ✓ (motif) | ✓ | responsable / titulaire pour `completed`, `withdrawn` |
+| suspended | ✓ (explicite, journalisée) | — | ✗ | ✓ (motif) | ✗ | responsable |
+| completed | ✗ | ✗ | — | ✓ (motif) | ✗ | responsable |
+| withdrawn | ✓ | ✗ | ✗ | ✓ | — | titulaire ou responsable |
+| revoked | **✗ (jamais)** | ✗ | ✗ | — | ✗ | — |
+
+Toute (ré)activation revérifie compte actif, appartenance active et absence de retrait d'édition.
+
+## 6. Éditions, progression et contrôle d'accès
+
+**Éditions** : inscription à l'édition `published` non retirée, choisie par le serveur. Une nouvelle publication
+archive la précédente : les inscrits **restent** sur leur édition (aucune bascule silencieuse ; bascule refusée
+à tout acteur applicatif) et gardent l'accès. Le **retrait pour raison de sécurité** (`nl_release_retract`,
+`content:publish`, motif, irréversible) prime : plus d'accès ni de progression, plus d'exposition au catalogue,
+plus de nouvelle inscription. Versions de module et de leçon : celles citées par l'édition (`nl_release_lessons`).
+
+**Progression** (`nl_learning_record`) : verrou de l'inscription, autorisation unique, historique idempotent
+(`client_event_id`), leçon `in_progress` → `completed` (jamais défait), position = bloc atteint (≤ 99 %),
+module et programme = part des leçons **distinctes** de l'édition terminées, fin de formation automatique à
+100 % (lecture seule ensuite). Horodatage pris **après** le verrou (`clock_timestamp`, cf. § 10). Le client
+n'envoie jamais de pourcentage (contrat strict : champ inconnu → 422). Avis affiché : la progression atteste une
+consultation, ni une compétence clinique ni une qualification.
+
+**Autorisation unique** `nl_learning_access(user, release, lesson_version)` (lecture seule) — ordre et raisons :
+compte actif (`account_inactive`) → inscription à l'édition (`not_enrolled`) → état `active`/`completed`
+(`enrollment_<état>`) → `learning:participate` dans la portée (`role`) → appartenance active (`membership`) →
+programme disponible et de l'établissement de l'inscription (`program_unavailable`) → édition publiée ou archivée
+(`release_unavailable`) → non retirée (`retracted`) → juridiction (`jurisdiction`) → version citée
+(`lesson_not_in_release`) → prérequis terminés (`prerequisite`). La session est vérifiée par l'application.
+Appelée par l'API pédagogique, par `nl_learning_record` et par `media-delivery` : **une seule politique**.
+
+## 7. Endpoints
+
+| Méthode | Chemin | Accès |
+|---|---|---|
+| GET | `/api/v1/learning/programs` (filtres juridiction, métier, spécialité, niveau, accès, langue, texte) | session |
+| GET | `/api/v1/learning/programs/{id}/conditions` | session (programme exposé ou de l'établissement) |
+| POST | `/api/v1/learning/programs/{id}/enroll` | session ; public **gratuit** ; idempotent (201/200) |
+| GET | `/api/v1/learning/enrollments` · `/{id}` · `/{id}/progress` · `/{id}/resume` | titulaire (sinon 404) |
+| GET | `/api/v1/learning/enrollments/{id}/lessons/{lesson_id}` | titulaire + autorisation unique |
+| POST | `/api/v1/learning/enrollments/{id}/progress` (`open`, `position`, `complete`) | titulaire ; idempotent |
+| GET | `/api/v1/organizations/{org}/eligible-learners` · `/enrollable-programs` | `cohort:manage` de l'établissement |
+| GET/POST | `/api/v1/organizations/{org}/enrollments` | idem ; création par `nl_enroll` |
+| GET | `/api/v1/organizations/{org}/enrollments/{id}` · `/history` | idem (hors portée : 404) |
+| POST | `/api/v1/organizations/{org}/enrollments/{id}/status` (`active`, `suspended`, `revoked` + motif) | idem, **session sensible** |
+| POST | `/api/v1/editorial/releases/{id}/retract` (motif) | `content:publish` de la portée, **session sensible** |
+| PUT | `/api/v1/editorial/programs/{id}/enrollment-policy` | `content:publish` de la portée |
+
+## 8. Correction D3-6
+
+Avant : `media-delivery` n'admettait que des médias **publics** d'éditions exposées ; les apprenants
+d'établissement n'accédaient à aucun média privé. Désormais, à **chaque** requête (et chaque `Range`, et chaque
+revérification d'un flux long) : session → `learning:participate` → média sain, verdict traçable de la tentative
+courante → **`nl_learning_access`** (inscription, édition, version, appartenance, retrait, prérequis) → média
+(ou sous-titres de la vidéo) rattaché à la version → média public, ou de l'établissement **du programme et de
+l'inscription** → `access_epoch` et cohérence de l'objet stocké → plage. Aucun accès direct au stockage, aucune
+URL publique ni présignée, aucun jeton autonome (inchangé).
+
+Preuves : `test_enrolled_org_learner_gets_private_media_and_loses_it_on_suspension` (membre non inscrit 404 →
+inscrit 200 → autres utilisateurs, même de l'établissement, 404 → suspension 404 → réactivation 200 → retrait de
+l'appartenance refusé), `test_range_requests_after_enrollment_revocation` (206 puis 404 sur toutes les plages),
+`test_long_stream_is_cut_when_the_enrollment_is_suspended` (flux coupé à la revérification), parcours e2e 17
+(révocation pendant la lecture). **D3-6 est corrigé.** Conséquence assumée : un apprenant doit désormais être
+**inscrit**, y compris aux programmes publics, pour recevoir un média (tests 2.2.3-d/e adaptés en conséquence).
+
+## 9. Interfaces
+
+| Écran | Chemin | Points clés |
+|---|---|---|
+| Tableau de bord | `/{fr,en}/apprendre` | en cours / terminées / autres, progression globale (somme des leçons renvoyées par l'API), dernière activité, reprise, états, état vide, lien catalogue |
+| Catalogue | `/apprendre/catalogue` | filtres juridiction, métier, spécialité, langue, niveau, accès, texte ; conditions, disponibilité, état, édition |
+| Formation | `/apprendre/formations/{id}` | édition suivie (en vigueur, précédente, retirée), objectifs, modules ordonnés, prérequis et verrous, progression, reprise |
+| Leçon | `/apprendre/formations/{id}/lecons/{leçon}` | blocs rendus **sans HTML**, objectifs, image, MP4 + VTT, PDF contrôlé (relais 2.2.3-e), fin de consultation (idempotente), reprise au bloc, navigation, refus explicites (suspension, révocation, retrait, prérequis) |
+| Gestion | `/etablissement`, `/etablissement/{org}/inscriptions[/{id}]` | apprenants admissibles, programmes accessibles, création, filtre par état, suspension, révocation motivée (confirmation du mot de passe), historique |
+
+Aucun framework ajouté ; design system, FR/EN, jauges `progressbar` accessibles, navigation clavier, mobile.
+Captures (local, données fictives) : `docs/validation-logs/captures-2.2.4-*` (Windows) ; artefact CI
+`parcours-medias-captures-et-resultats/captures-apprentissage`.
+
+## 10. Résultats (local, conteneur de développement)
+
+| Suite | Résultat |
+|---|---|
+| PostgreSQL (`database/tests`) | **217 réussis**, 0 échec (dont E1-1 11, 0012 24, D14, compatibilité 0005 → tête) |
+| Migrations (`tests/test_migrations.py`) | 5/5 (chaîne linéaire, montée/descente/montée 0001 → 0012) |
+| API (`services/api/tests`) | **256 réussis**, 11 ignorés en local (Mailpit absent ; 10 tests RustFS réel : exécutés en CI et sous Windows), 0 échec |
+| Ruff, format, mypy | conformes (62 fichiers) |
+| Vitest | **77/77** (13 nouveaux : dictionnaires, rendu sûr, jauges, actions serveur) |
+| Typecheck, ESLint, Prettier | conformes |
+| Playwright parcours apprenant + axe | **22/22** (pile locale : Next.js, API, diffusion, worker, PostgreSQL, Redis, stockage S3 de test, ClamAV **simulé**) |
+
+Écarts corrigés pendant la validation : (1) course de dates sous concurrence dans `nl_learning_record`
+(`now()` = début de transaction ; contrainte `first_viewed_at ≤ last_activity_at` violée) → horodatage pris
+après le verrou, test déterministe ajouté ; (2) test de compatibilité 0005 → 0006 interrogeant le catalogue de
+tête → base montée jusqu'à la tête ; (3) inventaires de routes et motifs de branche des scripts antérieurs
+étendus à 2.2.4 (aucun seuil réduit : exactitude conservée pour chaque phase, 43 opérations éditoriales).
+Avertissement d'hydratation en **développement** (`nonce` du script de thème masqué par le navigateur) :
+antérieur à 2.2.4, présent sur toutes les pages, sans effet en production.
+
+**Windows** : `scripts\validate-phase2.2.4.ps1` (non-régression complète 2.2.3-e e3 → 1.2, migrations,
+services, pytest complets sur la pile réelle — RustFS et ClamAV **réels** —, Ruff, mypy, Web, 22 parcours,
+intégrité) — **à exécuter** ; résultats à consigner ici.
+**CI** : 22 parcours ajoutés au job « Parcours médias » (même pile réelle, ClamAV réel) ; 8 jobs inchangés.
+
+## 11. Tests adversariaux (25)
+
+| # | Cas | Preuve |
+|---|---|---|
+| 1 | Inscription publique autorisée | API `test_public_learning_journey` ; SQL `test_self_enrollment_to_a_free_public_program` ; e2e 03 |
+| 2 | Inscription privée par un responsable | API `test_org_enrollment_management` ; SQL `test_private_enrollment_by_an_authorized_manager` ; e2e 04 |
+| 3 | Auto-inscription à un programme privé | API `test_self_enrollment_conditions` (`private_program`, 404 hors établissement) ; SQL `test_self_enrollment_refusals` |
+| 4 | Inter-établissements | SQL (responsable B, programme A, 404) ; API (404) ; diffusion `test_cross_establishment_isolation` ; e2e 18 |
+| 5 | Inter-juridictions (règle posée) | SQL `test_jurisdiction_rule_when_the_program_requires_it` ; API `test_jurisdiction_policy_and_retraction` |
+| 6 | Édition non publiée | SQL `test_unpublished_or_retracted_editions_are_not_enrollable` |
+| 7 | Version de leçon hors édition | SQL `test_no_progress_on_unauthorized_lessons_or_for_others` ; API `test_lesson_version_outside_the_release_is_refused` ; diffusion `test_knowing_the_identifier_is_never_enough` |
+| 8 | Inscription concurrente en double | SQL `test_concurrent_duplicate_enrollments_create_one_row` (6 connexions) |
+| 9 | Progression concurrente | SQL `test_concurrent_progress_is_serialized`, `test_a_transaction_opened_earlier_never_writes_an_older_timestamp` ; API `test_concurrent_progress_requests` |
+| 10 | Progression sur leçon non autorisée | SQL (prérequis, hors édition) ; API |
+| 11 | Progression d'un autre apprenant | SQL (`not_found`) ; API `test_other_learners_enrollments_are_invisible` |
+| 12 | Suspension | SQL, API, diffusion D3-6, e2e 16 |
+| 13 | Révocation | SQL (terminale), API, diffusion, e2e 17 |
+| 14 | Retrait d'un rôle | SQL `test_access_reasons` ; API `test_membership_and_role_withdrawal_cut_access` ; diffusion `test_role_change_is_effective_at_the_next_request` |
+| 15 | Retrait d'appartenance | SQL (rôle retiré, établissement inactif) ; API ; diffusion D3-6 |
+| 16 | Révocation de session | API `test_revoked_session_and_disabled_account_are_refused` ; diffusion |
+| 17 | Compte désactivé | idem ; SQL `account_inactive` |
+| 18 | Média infecté | diffusion `test_infected_and_unscanned_media_are_never_served` (EICAR, ClamAV réel en CI/Windows) |
+| 19 | Média révoqué | diffusion `test_revoked_media_and_invalidated_verdict` |
+| 20 | `Range` après révocation d'inscription | diffusion `test_range_requests_after_enrollment_revocation` ; e2e 17 |
+| 21 | Accès direct S3 | `test_no_direct_or_anonymous_storage_access`, `test_s3_identities` (RustFS réel) |
+| 22 | Modification concurrente d'une version figée | E1-1 (§ 2) |
+| 23 | Indisponibilité PostgreSQL | API `test_postgres_unavailable_closes_learning_without_leak` ; diffusion `test_database_failure_closes_delivery` |
+| 24 | Indisponibilité Redis | API `test_redis_unavailable_does_not_open_or_break_learning` ; diffusion fermée (503) |
+| 25 | Absence de fuite de secrets | API `test_no_secret_in_learning_responses_or_audit` ; motifs hors `audit_logs` ; artefacts CI vérifiés |
+
+## 12. Risques résiduels
+
+| Risque | État |
+|---|---|
+| **E1-1** | **Corrigé** (0011, § 2) |
+| **D3-6** | **Corrigé** (§ 8) |
+| R1 — rôle de migration privilégié | Conservé ([D14-RESIDUAL-RISKS](D14-RESIDUAL-RISKS.md)) |
+| R2 — lecture large de l'API | Conservé (nouvelles tables lisibles par `nl_api`, jamais écrites) |
+| R3-1 à R3-4 — stockage et secrets | Conservés |
+| D3-2 — identité PostgreSQL de diffusion partagée | Conservé |
+| D3-4 — pas de nouvelle analyse périodique | Conservé |
+| D3-5 — limitation de débit partagée | Conservé |
+| D3-7 — intégrité cryptographique des médias diffusés | Conservé (réduit par la restauration vérifiée) |
+| E2-1 — octets en tampon après révocation | Conservé ; s'applique aussi aux révocations d'inscription (mêmes mécanismes) |
+| E3-1 à E3-4 — sauvegardes, environnement de test | Conservés ; comptes `e2e-parcours-*@example.test` ajoutés à la base de développement (E3-4) |
+| D9 — MFA | Conservé (bloquant avant production) |
+| D10 — validation médicale indépendante | Conservé (bloquant avant toute publication réelle) |
+| Audit de sécurité externe | Conservé (bloquant) |
+| L1 — limites de débit de la progression | Absentes (verrou par inscription et idempotence seulement) ; à ajouter avant production |
+| L2 — bascule d'édition | Opération d'exploitation explicite, sans interface |
+| L3 — inscriptions **publiques** gérées par la plateforme | Aucune interface d'administration (fonction contrôlée seulement) |
+| L4 — juridiction déclarée par l'apprenant | La règle d'admissibilité s'appuie sur le profil déclaratif |
+| L5 — croissance de `learning_events` | Aucune politique de rétention (à définir avec la résidence des données) |
+
+**Conditions avant production** : D9, D10, audit externe, R3 (secrets, rotation, WORM), D3-2/D3-4, sauvegardes
+de production (E3-1 à E3-3), L1, AIPD et politique de rétention de l'historique d'apprentissage.
