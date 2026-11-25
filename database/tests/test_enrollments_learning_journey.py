@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import os
 import threading
+import time
 import uuid
 from dataclasses import dataclass, field
 from typing import Any
@@ -655,3 +656,31 @@ def test_up_down_up_on_an_empty_base() -> None:
         assert d.sql("SELECT to_regprocedure('nl_learning_access(uuid,uuid,uuid)') IS NOT NULL") == "t"
     finally:
         d.admin(f"DROP DATABASE IF EXISTS {d.name} WITH (FORCE)")
+
+
+def test_a_transaction_opened_earlier_never_writes_an_older_timestamp(env):
+    """Course réelle (API, 2.2.4) : une transaction ouverte AVANT une autre, mais servie après le verrou de
+    l'inscription, enregistrait now() (début de transaction) < first_viewed_at déjà écrit."""
+    c = env.course(modules=1, lessons=2, prereq=False)
+    learner = env.learner()
+    eid, _ = env.api.enroll(learner, learner, c.program)
+    (_, fr1, _), (_, fr2, _) = c.lessons
+    early = connect(env.api.api)
+    try:
+        early.execute("SELECT set_config('nl.actor_id', %s, true)", (learner,))
+        early.execute("SELECT now()")  # la transaction commence ici…
+        time.sleep(0.2)
+        assert env.api.record(learner, str(eid), fr1, "open") == "recorded"  # …une autre écrit entre-temps
+        row = early.execute(
+            "SELECT nl_learning_record(%s, %s, 'complete', NULL, %s)", (str(eid), fr2, new_id())
+        ).fetchone()
+        early.commit()
+        assert row[0] == "recorded"
+    finally:
+        early.close()
+    assert (
+        env.db.sql(
+            f"SELECT bool_and(first_viewed_at <= last_activity_at) FROM student_progress WHERE enrollment_id = '{eid}'"
+        )
+        == "t"
+    )

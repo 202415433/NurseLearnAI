@@ -13,7 +13,8 @@ Un programme n'est EXPOSÉ que si son édition publiée est complète et cohére
 * chaque leçon citée : appartient au module, possède une version FRANÇAISE (langue de base) ;
 * chaque version de leçon citée : `published`, de la bonne leçon et de la langue annoncée, commune
   ou propre à la juridiction du métier du programme ;
-* programme médical : chaque version de leçon cite une source active et vérifiée (0006).
+* programme médical : chaque version de leçon cite une source active et vérifiée (0006) ;
+* édition non retirée pour raison de sécurité (0012).
 
 Sinon le programme n'est ni listé ni détaillé (404), comme un programme en préparation : aucun
 parcours incomplet, aucun choix implicite de version. Aucune écriture, aucune migration.
@@ -32,6 +33,8 @@ JOIN programs p ON p.id = r.program_id
 JOIN professions pf ON pf.id = p.profession_id
 WHERE r.status = 'published' AND p.status = 'published' AND p.organization_id IS NULL
   AND EXISTS (SELECT 1 FROM nl_release_lessons(r.id))
+  -- 2.2.4 : une édition retirée pour raison de sécurité n'est plus jamais exposée.
+  AND NOT EXISTS (SELECT 1 FROM program_release_retractions rr WHERE rr.release_id = r.id)
   -- Structure relationnelle : aucune version de module vide (elle disparaîtrait silencieusement).
   AND NOT EXISTS (
     SELECT 1 FROM program_release_modules rm

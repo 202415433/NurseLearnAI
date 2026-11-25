@@ -563,6 +563,7 @@ DECLARE
   v_pos    integer;
   v_total  integer;
   v_done   integer;
+  v_now    timestamptz;
 BEGIN
   IF p_action NOT IN ('open', 'position', 'complete') OR p_client_event IS NULL
      OR (p_action = 'position' AND p_block IS NULL) THEN
@@ -573,6 +574,9 @@ BEGIN
   IF NOT FOUND OR e.user_id <> v_actor THEN               -- jamais la progression d'un autre apprenant
     RAISE EXCEPTION 'Inscription introuvable' USING ERRCODE = 'no_data_found', HINT = 'nl:not_found';
   END IF;
+  -- Horodatage pris APRÈS le verrou : une transaction ouverte plus tôt mais servie plus tard n'écrit
+  -- jamais une date antérieure à celles déjà enregistrées (v_now = début de transaction).
+  v_now := clock_timestamp();
   SELECT * INTO a FROM nl_learning_access(v_actor, e.release_id, p_lesson_version);
   IF NOT a.allowed THEN
     RAISE EXCEPTION 'Accès pédagogique refusé (%)', a.reason USING ERRCODE = 'insufficient_privilege',
@@ -588,7 +592,7 @@ BEGIN
                                module_version_id, lesson_id, lesson_version_id, block_id, occurred_at)
   VALUES (e.id, e.user_id, e.release_id, p_client_event,
           CASE p_action WHEN 'open' THEN 'lesson_opened' WHEN 'position' THEN 'block_reached' ELSE 'lesson_completed' END,
-          x.module_id, x.module_version_id, x.lesson_id, p_lesson_version, p_block, now())
+          x.module_id, x.module_version_id, x.lesson_id, p_lesson_version, p_block, v_now)
   ON CONFLICT (enrollment_id, client_event_id) DO NOTHING;
   GET DIAGNOSTICS v_n = ROW_COUNT;
   IF v_n = 0 THEN
@@ -607,12 +611,12 @@ BEGIN
   INSERT INTO student_progress (user_id, enrollment_id, lesson_id, lesson_version_id, module_version_id, status,
                                 percent_complete, first_viewed_at, last_activity_at, last_block_id, completed_at)
   VALUES (e.user_id, e.id, x.lesson_id, p_lesson_version, x.module_version_id,
-          CASE WHEN p_action = 'complete' THEN 'completed' ELSE 'in_progress' END, v_pct, now(), now(),
-          CASE WHEN p_action = 'position' THEN p_block END, CASE WHEN p_action = 'complete' THEN now() END)
+          CASE WHEN p_action = 'complete' THEN 'completed' ELSE 'in_progress' END, v_pct, v_now, v_now,
+          CASE WHEN p_action = 'position' THEN p_block END, CASE WHEN p_action = 'complete' THEN v_now END)
   ON CONFLICT (enrollment_id, lesson_id) WHERE enrollment_id IS NOT NULL AND lesson_id IS NOT NULL DO UPDATE
      SET lesson_version_id = EXCLUDED.lesson_version_id,
          module_version_id = EXCLUDED.module_version_id,
-         last_activity_at  = now(),
+         last_activity_at  = greatest(student_progress.last_activity_at, v_now),
          last_block_id     = CASE WHEN p_action = 'position' THEN EXCLUDED.last_block_id
                                   WHEN student_progress.lesson_version_id = EXCLUDED.lesson_version_id
                                   THEN student_progress.last_block_id END,
@@ -622,7 +626,7 @@ BEGIN
          completed_at      = coalesce(student_progress.completed_at, EXCLUDED.completed_at),
          first_viewed_at   = coalesce(student_progress.first_viewed_at, EXCLUDED.first_viewed_at);
 
-  UPDATE enrollments SET last_lesson_id = x.lesson_id, last_activity_at = now(),
+  UPDATE enrollments SET last_lesson_id = x.lesson_id, last_activity_at = greatest(last_activity_at, v_now),
          last_block_id = CASE WHEN p_action = 'position' THEN p_block
                               WHEN last_lesson_id = x.lesson_id THEN last_block_id END
    WHERE id = e.id;
@@ -633,27 +637,29 @@ BEGIN
                                 first_viewed_at, last_activity_at, completed_at)
   VALUES (e.user_id, e.id, x.module_id, x.module_version_id,
           CASE WHEN v_done >= v_total THEN 'completed' ELSE 'in_progress' END,
-          CASE WHEN v_total = 0 THEN 0 ELSE round(v_done * 100.0 / v_total, 2) END, now(), now(),
-          CASE WHEN v_done >= v_total THEN now() END)
+          CASE WHEN v_total = 0 THEN 0 ELSE round(v_done * 100.0 / v_total, 2) END, v_now, v_now,
+          CASE WHEN v_done >= v_total THEN v_now END)
   ON CONFLICT (enrollment_id, module_id) WHERE enrollment_id IS NOT NULL AND module_id IS NOT NULL DO UPDATE
-     SET status = EXCLUDED.status, percent_complete = EXCLUDED.percent_complete, last_activity_at = now(),
+     SET status = EXCLUDED.status, percent_complete = EXCLUDED.percent_complete,
+         last_activity_at = greatest(student_progress.last_activity_at, v_now),
          module_version_id = EXCLUDED.module_version_id,
-         completed_at = CASE WHEN EXCLUDED.status = 'completed' THEN coalesce(student_progress.completed_at, now()) END;
+         completed_at = CASE WHEN EXCLUDED.status = 'completed' THEN coalesce(student_progress.completed_at, v_now) END;
 
   SELECT total, done INTO v_total, v_done FROM nl_enrollment_completion(e.id);
   INSERT INTO student_progress (user_id, enrollment_id, program_id, status, percent_complete, first_viewed_at,
                                 last_activity_at, completed_at)
   VALUES (e.user_id, e.id, e.program_id, CASE WHEN v_done >= v_total THEN 'completed' ELSE 'in_progress' END,
-          CASE WHEN v_total = 0 THEN 0 ELSE round(v_done * 100.0 / v_total, 2) END, now(), now(),
-          CASE WHEN v_done >= v_total THEN now() END)
+          CASE WHEN v_total = 0 THEN 0 ELSE round(v_done * 100.0 / v_total, 2) END, v_now, v_now,
+          CASE WHEN v_done >= v_total THEN v_now END)
   ON CONFLICT (enrollment_id, program_id) WHERE enrollment_id IS NOT NULL AND program_id IS NOT NULL DO UPDATE
-     SET status = EXCLUDED.status, percent_complete = EXCLUDED.percent_complete, last_activity_at = now(),
-         completed_at = CASE WHEN EXCLUDED.status = 'completed' THEN coalesce(student_progress.completed_at, now()) END;
+     SET status = EXCLUDED.status, percent_complete = EXCLUDED.percent_complete,
+         last_activity_at = greatest(student_progress.last_activity_at, v_now),
+         completed_at = CASE WHEN EXCLUDED.status = 'completed' THEN coalesce(student_progress.completed_at, v_now) END;
 
   IF v_total > 0 AND v_done >= v_total THEN
     INSERT INTO learning_events (enrollment_id, user_id, release_id, client_event_id, event_type, occurred_at)
-    VALUES (e.id, e.user_id, e.release_id, gen_random_uuid(), 'program_completed', now());
-    UPDATE enrollments SET status = 'completed', completed_at = now() WHERE id = e.id;
+    VALUES (e.id, e.user_id, e.release_id, gen_random_uuid(), 'program_completed', v_now);
+    UPDATE enrollments SET status = 'completed', completed_at = v_now WHERE id = e.id;
     RETURN 'program_completed';
   END IF;
   RETURN 'recorded';

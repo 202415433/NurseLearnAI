@@ -22,6 +22,8 @@ from app.domains.catalog.router import router as catalog_router
 from app.domains.editorial.router import router as editorial_router
 from app.domains.identity.organizations import router as organizations_router
 from app.domains.identity.router import router as identity_router
+from app.domains.learning.manage import router as learning_manage_router
+from app.domains.learning.router import router as learning_router
 from app.domains.media.attachments import router as attachments_router
 from app.domains.media.delivery import router as delivery_router
 from app.domains.media.quotas import router as media_quotas_router
@@ -49,6 +51,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(attachments_router)
     app.include_router(media_quotas_router)
     app.include_router(editorial_router)
+    app.include_router(learning_router)
+    app.include_router(learning_manage_router)
     return app
 
 
