@@ -194,6 +194,12 @@ Constats des passages Windows (25/11) et corrections :
 - **Environnement** : moteur Docker interrompu (mémoire insuffisante, « EOF ») pendant la construction
   parallèle des images au début de la chaîne de non-régression. Le script journalise désormais la mémoire
   du poste et du moteur et construit les images une par une avant la chaîne (aucun contrôle retiré).
+- **3e passage (25/11, 21 h 54, `f9247b3`)** : 22/22 parcours apprenant (11 captures), 484 tests pytest sans
+  échec, migrations, privilèges, services et intégrité conformes. Échecs restants : chaîne de non-régression
+  et contrôles Web, tous liés à l'interruption du client Docker (« error waiting for container: unexpected
+  EOF », conteneur web « unhealthy ») alors que le poste n'avait que 0,5 Go libre sur 15,7 Go (moteur Docker :
+  7,6 Go). Le script journalise désormais la mémoire libre avant chaque étape lourde et la fin de sortie du
+  conteneur Web lorsqu'il s'interrompt.
 **CI** : 22 parcours ajoutés au job « Parcours médias » (même pile réelle, ClamAV réel) ; 8 jobs inchangés.
 
 ## 11. Tests adversariaux (25)

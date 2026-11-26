@@ -105,7 +105,9 @@ Log "    objets S3 : $(if ($invBefore) { $invBefore | ConvertTo-Json -Compress }
 # (dont « next build ») ; sur un poste à mémoire limitée, le moteur Docker s'interrompait (EOF, mémoire
 # insuffisante). Les images construites ici sont reprises du cache : aucune étape ni contrôle n'est retiré.
 $ramGo = try { [math]::Round((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB, 1) } catch { "?" }
-$freeGo = try { [math]::Round((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB, 1) } catch { "?" }
+function FreeGo { try { [math]::Round((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB, 1) } catch { "?" } }
+function LogMem([string]$when) { Log "    mémoire libre du poste ($when) : $(FreeGo) Go" }
+$freeGo = FreeGo
 $dockerGo = try { [math]::Round([double]((docker info --format "{{.MemTotal}}" 2>$null | Out-String).Trim()) / 1GB, 1) } catch { "?" }
 Log "    mémoire : poste $ramGo Go (libre $freeGo Go), moteur Docker $dockerGo Go"
 $built = @()
@@ -136,6 +138,7 @@ if (-not $reg) {
 # 3. Migrations 0011 (E1-1) et 0012 ; privilèges
 # -----------------------------------------------------------------------------
 Log ""; Log ">>> Migrations 0011 et 0012, privilèges PostgreSQL"
+LogMem "après la non-régression"
 docker compose --profile media up -d --wait 2>&1 | Out-Null
 $rev = Psql "SELECT version_num FROM alembic_version"
 Result "migration_0012_appliquee" ($rev -eq "0012_enrollment_learning_journey") $rev
@@ -172,6 +175,7 @@ Result "clamav_signatures_fraiches" ($sc -and $sc.signatures_fresh -eq $true) "m
 # 5. pytest (suites complètes), Ruff, mypy — pile réelle (PostgreSQL, Redis, RustFS, ClamAV)
 # -----------------------------------------------------------------------------
 Log ""; Log ">>> pytest : suites PostgreSQL et API complètes ; Ruff ; mypy"
+LogMem "avant pytest"
 Psql "DROP DATABASE IF EXISTS nl_validation_224 WITH (FORCE)" "postgres" | Out-Null
 Psql "CREATE DATABASE nl_validation_224" "postgres" | Out-Null
 $cid = (docker create -v "${root}:/repo" -w /repo --network nurselearn_default `
@@ -221,9 +225,15 @@ Result "mypy" ($c.Count -eq 5 -and $c[4] -eq "0") "mypy=$($c[4])"
 # 6. Web : typecheck, lint, format, Vitest, build, aucun secret côté navigateur
 # -----------------------------------------------------------------------------
 Log ""; Log ">>> Web : typecheck, lint, format, Vitest, build"
+LogMem "avant les contrôles Web"
 $webScript = 'npm ci --no-audit --no-fund --silent >/dev/null 2>&1; echo NL_CI=$?; npm run typecheck >/tmp/t 2>&1; echo NL_TYPECHECK=$?; npm run lint >/tmp/l 2>&1; echo NL_LINT=$?; npm run format:check >/tmp/f 2>&1; echo NL_FORMAT=$?; npx vitest run >/tmp/v 2>&1; echo NL_VITEST=$?; grep -E ''Tests '' /tmp/v | sed ''s/^/NL_VT_ALL /''; npx vitest run tests/learning.test.tsx >/tmp/a 2>&1; echo NL_VITEST_LEARNING=$?; grep -E ''Tests '' /tmp/a | sed ''s/^/NL_VT_LEARNING /''; npm run build >/tmp/b 2>&1; echo NL_BUILD=$?; if grep -rlE ''Bearer|MEDIA_DELIVERY|media-delivery|nl_session|API_INTERNAL|nl-media-|X-Amz|presign'' .next/static; then echo NL_BUNDLE=fuite; else echo NL_BUNDLE=propre; fi'
 $w = (docker run --rm -v "${root}:/repo" -v /repo/apps/web/node_modules -v /repo/apps/web/.next -w /repo/apps/web -e NEXT_TELEMETRY_DISABLED=1 -e NO_COLOR=1 -e CI=1 node:22-bookworm sh -c $webScript 2>&1 | Out-String)
 $w = $w -replace "\x1b\[[0-9;]*m", ''
+if ($w -notmatch 'NL_CI=') {
+    # Conteneur interrompu avant tout marqueur (ex. « error waiting for container: unexpected EOF ») : fin de sortie journalisée.
+    Log "    sortie du conteneur Web sans marqueur — dernières lignes :"
+    foreach ($l in @(($w -split "`r?`n") | Where-Object { $_.Trim() } | Select-Object -Last 12)) { Log "      $l" }
+}
 git checkout -- apps/web/next-env.d.ts 2>$null | Out-Null
 function Step([string]$k) { $m = [regex]::Match($w, "NL_$k=(\S+)"); if ($m.Success) { $m.Groups[1].Value } else { "?" } }
 Result "web_typecheck_lint_format" ((Step "CI") -eq "0" -and (Step "TYPECHECK") -eq "0" -and (Step "LINT") -eq "0" -and (Step "FORMAT") -eq "0") "ci=$(Step 'CI') typecheck=$(Step 'TYPECHECK') lint=$(Step 'LINT') format=$(Step 'FORMAT')"
@@ -237,6 +247,7 @@ Result "web_aucun_secret_cote_navigateur" ((Step "BUNDLE") -eq "propre") "JavaSc
 # 7. Parcours apprenant Playwright + axe sur la pile réelle (données fictives non médicales)
 # -----------------------------------------------------------------------------
 Log ""; Log ">>> 22 parcours apprenant Playwright + axe (pile réelle, Google Chrome)"
+LogMem "avant les parcours"
 docker compose --profile media up -d --wait --build web 2>&1 | Out-Null
 $fx = Join-Path $env:TEMP "nl-e2e-learning-$stamp"
 New-Item -ItemType Directory -Force $fx | Out-Null
