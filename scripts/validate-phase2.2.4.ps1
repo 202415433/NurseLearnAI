@@ -100,6 +100,21 @@ docker compose build s3-init 2>&1 | Out-Null
 $invBefore = Json (Ops "--inventory")
 Log "    objets S3 : $(if ($invBefore) { $invBefore | ConvertTo-Json -Compress } else { 'illisible' })"
 
+# Mémoire disponible (diagnostic) et construction des images UNE PAR UNE avant la chaîne : la
+# non-régression 1.2 lance « docker compose up --build », qui construit toutes les images en parallèle
+# (dont « next build ») ; sur un poste à mémoire limitée, le moteur Docker s'interrompait (EOF, mémoire
+# insuffisante). Les images construites ici sont reprises du cache : aucune étape ni contrôle n'est retiré.
+$ramGo = try { [math]::Round((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB, 1) } catch { "?" }
+$freeGo = try { [math]::Round((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB, 1) } catch { "?" }
+$dockerGo = try { [math]::Round([double]((docker info --format "{{.MemTotal}}" 2>$null | Out-String).Trim()) / 1GB, 1) } catch { "?" }
+Log "    mémoire : poste $ramGo Go (libre $freeGo Go), moteur Docker $dockerGo Go"
+$built = @()
+foreach ($svc in @("s3-init", "migrate", "api", "media-delivery", "media-worker", "web")) {
+    docker compose --profile media build $svc 2>&1 | Out-Null
+    $built += "$svc=$LASTEXITCODE"
+}
+Result "images_construites_une_par_une" (@($built | Where-Object { $_ -notmatch '=0$' }).Count -eq 0) ($built -join " ")
+
 # -----------------------------------------------------------------------------
 # 2. Non-régression complète : 2.2.3-e (e3) → 2.2.3-d → R3 → D14 → … → 1.2
 # -----------------------------------------------------------------------------
@@ -214,7 +229,7 @@ function Step([string]$k) { $m = [regex]::Match($w, "NL_$k=(\S+)"); if ($m.Succe
 Result "web_typecheck_lint_format" ((Step "CI") -eq "0" -and (Step "TYPECHECK") -eq "0" -and (Step "LINT") -eq "0" -and (Step "FORMAT") -eq "0") "ci=$(Step 'CI') typecheck=$(Step 'TYPECHECK') lint=$(Step 'LINT') format=$(Step 'FORMAT')"
 $vt = [regex]::Match($w, "NL_VT_ALL\s+Tests\s+(\d+) passed"); $vtFail = [regex]::Match($w, "NL_VT_ALL\s+Tests\s+.*?(\d+) failed")
 $vl = [regex]::Match($w, "NL_VT_LEARNING\s+Tests\s+(\d+) passed")
-Result "web_vitest" ((Step "VITEST") -eq "0" -and $vt.Success -and [int]$vt.Groups[1].Value -ge 77 -and -not $vtFail.Success -and $vl.Success -and [int]$vl.Groups[1].Value -ge 13) "réussis=$($vt.Groups[1].Value) dont parcours apprenant=$($vl.Groups[1].Value)"
+Result "web_vitest" ((Step "VITEST") -eq "0" -and $vt.Success -and [int]$vt.Groups[1].Value -ge 78 -and -not $vtFail.Success -and $vl.Success -and [int]$vl.Groups[1].Value -ge 14) "réussis=$($vt.Groups[1].Value) dont parcours apprenant=$($vl.Groups[1].Value)"
 Result "web_build_production" ((Step "BUILD") -eq "0") "build=$(Step 'BUILD')"
 Result "web_aucun_secret_cote_navigateur" ((Step "BUNDLE") -eq "propre") "JavaScript client : $(Step 'BUNDLE')"
 

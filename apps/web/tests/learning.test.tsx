@@ -6,6 +6,7 @@ import { ProgressMeter } from "@/components/learning/ProgressMeter";
 import { RichText } from "@/components/learning/RichText";
 import { EnrollmentBadge } from "@/components/learning/StatusBadge";
 import type { Me } from "@/lib/auth";
+import { clientEventId } from "@/lib/client-id";
 import { getLearningDictionary } from "@/lib/i18n-learning";
 import { ENROLLMENT_STATUSES, displayPercent, isEnrollmentStatus, managedOrganizations } from "@/lib/learning";
 
@@ -210,5 +211,19 @@ describe("actions serveur", () => {
       confirmLearningPasswordAction(form({ locale: "fr", retour: "https://evil.example/x", password: "x" })),
     );
     expect(away).toBe("/fr/etablissement?erreur=reauth");
+  });
+});
+
+describe("identifiant d'événement côté navigateur", () => {
+  it("produit un UUID v4 même hors contexte sécurisé (crypto.randomUUID absent, ex. http://web:3000)", () => {
+    const original = crypto.randomUUID;
+    Object.defineProperty(crypto, "randomUUID", { value: undefined, configurable: true });
+    try {
+      const ids = new Set(Array.from({ length: 200 }, () => clientEventId()));
+      expect(ids.size).toBe(200);
+      for (const id of ids) expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    } finally {
+      Object.defineProperty(crypto, "randomUUID", { value: original, configurable: true });
+    }
   });
 });

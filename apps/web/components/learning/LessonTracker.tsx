@@ -6,6 +6,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef } from "react";
 
+import { clientEventId } from "@/lib/client-id";
 import { recordProgressAction } from "@/lib/learning-actions";
 
 const STOP = new Set([
@@ -48,9 +49,7 @@ export function LessonTracker({
         router.refresh();
       }
     };
-    void recordProgressAction({ enrollment, lessonVersion, action: "open", clientEvent: crypto.randomUUID() }).then(
-      handle,
-    );
+    void recordProgressAction({ enrollment, lessonVersion, action: "open", clientEvent: clientEventId() }).then(handle);
     const blocks = Array.from(document.querySelectorAll<HTMLElement>("[data-block-id]"));
     const observer = new IntersectionObserver(
       (entries) => {
@@ -73,7 +72,7 @@ export function LessonTracker({
         lessonVersion,
         action: "position",
         block,
-        clientEvent: crypto.randomUUID(),
+        clientEvent: clientEventId(),
       }).then(handle);
     }, 4000);
     return () => {

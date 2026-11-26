@@ -164,7 +164,7 @@ Captures (local, données fictives) : `docs/validation-logs/captures-2.2.4-*` (W
 | Migrations (`tests/test_migrations.py`) | 5/5 (chaîne linéaire, montée/descente/montée 0001 → 0012) |
 | API (`services/api/tests`) | **256 réussis**, 11 ignorés en local (Mailpit absent ; 10 tests RustFS réel : exécutés en CI et sous Windows), 0 échec |
 | Ruff, format, mypy | conformes (62 fichiers) |
-| Vitest | **77/77** (13 nouveaux : dictionnaires, rendu sûr, jauges, actions serveur) |
+| Vitest | **78/78** (14 nouveaux : dictionnaires, rendu sûr, jauges, actions serveur, identifiant hors contexte sécurisé) |
 | Typecheck, ESLint, Prettier | conformes |
 | Playwright parcours apprenant + axe | **22/22** (pile locale : Next.js, API, diffusion, worker, PostgreSQL, Redis, stockage S3 de test, ClamAV **simulé**) |
 
@@ -178,7 +178,22 @@ antérieur à 2.2.4, présent sur toutes les pages, sans effet en production.
 
 **Windows** : `scripts\validate-phase2.2.4.ps1` (non-régression complète 2.2.3-e e3 → 1.2, migrations,
 services, pytest complets sur la pile réelle — RustFS et ClamAV **réels** —, Ruff, mypy, Web, 22 parcours,
-intégrité) — **à exécuter** ; résultats à consigner ici.
+intégrité) — deux passages le 25/11 ont révélé les constats ci-dessous ; passage complet **à refaire**.
+
+Constats des passages Windows (25/11) et corrections :
+
+- **Défaut réel** : la page de leçon basculait sur la page d'erreur lorsque l'interface est servie en HTTP
+  sur une adresse non locale (`http://web:3000` dans Docker) : `crypto.randomUUID()` n'existe que dans un
+  contexte sécurisé (HTTPS ou localhost) et le suivi de lecture l'appelait. Les passages locaux, sur
+  `localhost`, ne pouvaient pas le voir. Correction : identifiant d'événement tiré de
+  `crypto.getRandomValues()` (`lib/client-id.ts`), test Vitest hors contexte sécurisé ; parcours locaux
+  désormais exécutés sur une adresse non locale (22/22, construction de production).
+- **Script** : statut pytest lu sans tenir compte de la casse (tests nommés `…error…` comptés en échec) ;
+  parcours Playwright sautés affichés PASS ; JSON lus sans UTF-8. Corrigés, contrôles rendus plus stricts
+  (minimum de 480 tests, statut « expected » exigé par parcours).
+- **Environnement** : moteur Docker interrompu (mémoire insuffisante, « EOF ») pendant la construction
+  parallèle des images au début de la chaîne de non-régression. Le script journalise désormais la mémoire
+  du poste et du moteur et construit les images une par une avant la chaîne (aucun contrôle retiré).
 **CI** : 22 parcours ajoutés au job « Parcours médias » (même pile réelle, ClamAV réel) ; 8 jobs inchangés.
 
 ## 11. Tests adversariaux (25)
