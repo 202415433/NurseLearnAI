@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Browser, type BrowserContext, type Locator, type Page } from "@playwright/test";
-import { mkdirSync, readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 // 2.2.4 (sous-lot D) — parcours de bout en bout du parcours apprenant sur la PILE RÉELLE (Next.js, API,
@@ -79,6 +79,35 @@ test.beforeAll(async ({ browser }) => {
 });
 test.afterAll(async () => {
   await learner?.close();
+});
+// Diagnostic d'un échec (sans trace : elle contiendrait cookies et échanges réseau) : capture de la page
+// de l'apprenant, adresse ATTEINTE et marqueurs de l'écran (refus, erreur), dans E2E_CAPTURES/echecs/.
+test.afterEach(async ({}, info) => {
+  if (!CAPTURES || !lp || info.status === info.expectedStatus) return;
+  const dir = join(CAPTURES, "echecs");
+  mkdirSync(dir, { recursive: true });
+  const name = info.title.split(" ")[0];
+  await lp.screenshot({ path: join(dir, `${name}.png`), fullPage: true }).catch(() => undefined);
+  const markers = await lp
+    .locator("[data-testid]")
+    .evaluateAll((els) =>
+      els
+        .map(
+          (e) =>
+            `${e.getAttribute("data-testid")}${(e as HTMLElement).dataset.code ? `=${(e as HTMLElement).dataset.code}` : ""}`,
+        )
+        .slice(0, 40),
+    )
+    .catch(() => []);
+  const heading = await lp
+    .locator("h1")
+    .first()
+    .textContent({ timeout: 1000 })
+    .catch(() => null);
+  writeFileSync(
+    join(dir, `${name}.txt`),
+    `url=${new URL(lp.url()).pathname}\nh1=${heading ?? ""}\nmarqueurs=${markers.join(" ")}\n`,
+  );
 });
 
 // --------------------------------------------------------------------------------------------- 1–3
@@ -178,6 +207,8 @@ test("07 navigation dans les modules : leçon verrouillée refusée par le serve
   await lp.goto(programUrl(ids.enrollment));
   await lp.getByTestId("lesson-link").first().click();
   await expect(lp).toHaveURL(new RegExp(`/lecons/${lesson(0).lesson}$`));
+  // La navigation n'est achevée qu'au rendu serveur de la leçon (l'adresse change avant, pile Docker lente).
+  await expect(lp.getByTestId("lesson")).toBeVisible({ timeout: 30_000 });
 });
 
 test("08 consultation d'une leçon : contenu, objectifs de lecture, avis", async () => {

@@ -173,14 +173,18 @@ $pyOut = (docker start -a $cid 2>&1 | Out-String)
 $pyCode = [int](docker inspect -f "{{.State.ExitCode}}" $cid)
 docker rm $cid 2>&1 | Out-Null
 Psql "DROP DATABASE IF EXISTS nl_validation_224 WITH (FORCE)" "postgres" | Out-Null
+# Statut pytest lu en fin de ligne, sensible à la casse : un nom de test contenant « error », « failed »
+# ou « skipped » (ex. test_error_translation_codes) ne doit jamais être pris pour un statut.
+$status = ' (PASSED|FAILED|SKIPPED|ERROR|XFAIL|XPASS)(\s+\[|\s*$)'
+function StatusOf([string]$l) { $m = [regex]::Match($l, $status); if ($m.Success) { $m.Groups[1].Value } else { '' } }
 $lines = @($pyOut -split "`n" | Where-Object { $_ -match '^\S+::test_.+? (PASSED|FAILED|SKIPPED|ERROR|XFAIL|XPASS)(\s+\[|\s*$)' } | ForEach-Object { $_.Trim() })
 foreach ($l in ($pyOut -split "`n" | Where-Object { $_ -match '^=+ .*(passed|failed|error).* =+$' })) { Log "    $($l.Trim())" }
-foreach ($l in ($lines | Where-Object { $_ -notmatch 'PASSED' })) { Log "    $l" }
+foreach ($l in ($lines | Where-Object { (StatusOf $_) -cne 'PASSED' })) { Log "    $l" }
 foreach ($l in ($pyOut -split "`n" | Where-Object { $_ -match '^SKIPPED' })) { Log "    $($l.Trim())" }
 $codes = ($pyOut -split "`n" | Where-Object { $_ -match '^NL_CODES=' } | Select-Object -Last 1)
 if ($codes) { Log "    $($codes.Trim()) (base / API / ruff / format / mypy)" }
 function FileTests([string]$file) { @($lines | Where-Object { $_ -match [regex]::Escape($file) }) }
-function AllPassed([object[]]$set, [int]$min) { $set.Count -ge $min -and @($set | Where-Object { $_ -notmatch 'PASSED' }).Count -eq 0 }
+function AllPassed([object[]]$set, [int]$min) { $set.Count -ge $min -and @($set | Where-Object { (StatusOf $_) -cne 'PASSED' }).Count -eq 0 }
 Result "tests_concurrence_e1_1" (AllPassed (FileTests 'test_e1_1_attach_lock.py') 11) "$((FileTests 'test_e1_1_attach_lock.py').Count) tests (dont preuve négative sur une base 0010)"
 Result "tests_sql_inscriptions_0012" (AllPassed (FileTests 'test_enrollments_learning_journey.py') 24) "$((FileTests 'test_enrollments_learning_journey.py').Count) tests"
 Result "tests_d14_roles_postgresql" (AllPassed (FileTests 'test_postgres_roles.py') 10) "$((FileTests 'test_postgres_roles.py').Count) tests"
@@ -190,9 +194,10 @@ $d36 = @($lines | Where-Object { $_ -match 'test_enrolled_org_learner|test_range
 Result "tests_d3_6_diffusion_aux_inscrits" (AllPassed $d36 3) "$($d36.Count) tests"
 Result "tests_diffusion_non_regression" (AllPassed (FileTests 'test_media_delivery.py') 30) "$((FileTests 'test_media_delivery.py').Count) tests"
 Result "tests_r3_rustfs_reel" (AllPassed (FileTests 'test_s3_identities.py') 9) "$((FileTests 'test_s3_identities.py').Count) tests"
-$skipped = @($lines | Where-Object { $_ -match 'SKIPPED' -and $_ -notmatch 'test_mailpit' })
+$skipped = @($lines | Where-Object { (StatusOf $_) -ceq 'SKIPPED' -and $_ -notmatch 'test_mailpit' })
 Result "aucun_test_ignore_hors_mailpit" ($skipped.Count -eq 0) "$($skipped.Count) ignoré(s)"
-Result "pytest_sans_echec" ($pyCode -eq 0 -and @($lines | Where-Object { $_ -match 'FAILED|ERROR' }).Count -eq 0) "code=$pyCode ; $($lines.Count) tests"
+$bad = @($lines | Where-Object { (StatusOf $_) -cin @('FAILED', 'ERROR', 'XPASS') })
+Result "pytest_sans_echec" ($pyCode -eq 0 -and $lines.Count -ge 480 -and $bad.Count -eq 0) "code=$pyCode ; $($lines.Count) tests ; échecs=$($bad.Count)"
 $c = if ($codes) { ($codes -replace 'NL_CODES=', '').Trim() -split '/' } else { @() }
 Result "ruff_lint_et_format" ($c.Count -eq 5 -and $c[2] -eq "0" -and $c[3] -eq "0") "ruff=$($c[2]) format=$($c[3])"
 Result "mypy" ($c.Count -eq 5 -and $c[4] -eq "0") "mypy=$($c[4])"
@@ -227,7 +232,7 @@ $setupOut = (docker run --rm --network nurselearn_default -v "${root}:/repo" -v 
     -e QUARANTINE_BUCKET=nl-media-quarantine -e FIXTURES_DIR=/fixtures -e PYTHONDONTWRITEBYTECODE=1 `
     python:3.12-slim sh -c "pip install -q --disable-pip-version-check --root-user-action=ignore -e services/api imageio-ffmpeg >/dev/null 2>&1 && python scripts/e2e_learning_setup.py > /fixtures/learning.json" 2>&1 | Out-String)
 $setup = $null
-try { $setup = Get-Content (Join-Path $fx "learning.json") -Raw | ConvertFrom-Json } catch { $setup = $null }
+try { $setup = Get-Content (Join-Path $fx "learning.json") -Raw -Encoding UTF8 | ConvertFrom-Json } catch { $setup = $null }
 Result "preparation_donnees_fictives_non_medicales" ($null -ne $setup -and $setup.public.release -and $setup.private.release) "comptes=$(if ($setup) { @($setup.accounts.PSObject.Properties).Count } else { 0 }) $((($setupOut -split "`n") | Select-Object -Last 2) -join ' ')"
 $cap = Join-Path $logDir "captures-2.2.4-$stamp"
 New-Item -ItemType Directory -Force $cap | Out-Null
@@ -236,13 +241,17 @@ $pw = (docker run --rm --network nurselearn_default -v "${root}:/repo" -v /repo/
     -e E2E_BASE_URL=http://web:3000 -e E2E_LEARNING_FILE=/fixtures/learning.json -e E2E_CAPTURES=/captures `
     -e CI=1 -e NO_COLOR=1 -e PLAYWRIGHT_JSON_OUTPUT_NAME=/captures/resultats-apprentissage.json node:22-bookworm sh -c $pwScript 2>&1 | Out-String)
 $report = $null
-try { $report = Get-Content (Join-Path $cap "resultats-apprentissage.json") -Raw | ConvertFrom-Json } catch { $report = $null }
+try { $report = Get-Content (Join-Path $cap "resultats-apprentissage.json") -Raw -Encoding UTF8 | ConvertFrom-Json } catch { $report = $null }
 $specs = @()
 function Specs($suite) { foreach ($s in @($suite.specs)) { if ($s) { $script:specs += $s } }; foreach ($c in @($suite.suites)) { if ($c) { Specs $c } } }
 if ($report) { foreach ($s in @($report.suites)) { Specs $s } }
 foreach ($s in ($specs | Sort-Object title)) {
-    Result "e2e_apprentissage_$(($s.title -split ' ')[0])" ([bool]$s.ok) $s.title
-    if (-not $s.ok) {
+    # « ok » vaut aussi vrai pour un parcours SAUTÉ : seul le statut « expected » de chaque exécution compte.
+    $states = @($s.tests | ForEach-Object { $_.status })
+    $passed = $states.Count -gt 0 -and @($states | Where-Object { $_ -ne 'expected' }).Count -eq 0
+    $label = if ($passed) { $s.title } else { "$($s.title) [statut : $(($states | Select-Object -Unique) -join ',')]" }
+    Result "e2e_apprentissage_$(($s.title -split ' ')[0])" $passed $label
+    if (-not $passed) {
         $err = @($s.tests | ForEach-Object { $_.results } | ForEach-Object { $_.error.message } | Where-Object { $_ }) | Select-Object -First 1
         if ($err) { Log ("      " + (($err -split "`n" | Select-Object -First 3) -join ' | ')) }
     }
@@ -254,7 +263,7 @@ Result "captures_desktop_et_mobile" ($shots -ge 11) "$shots captures dans $(Spli
 # Artefacts : aucun mot de passe des comptes fictifs ni secret de la pile dans les captures et rapports.
 $leak = @()
 $pw2 = if ($setup) { @($setup.accounts.PSObject.Properties | ForEach-Object { $_.Value.password }) } else { @() }
-foreach ($f in (Get-ChildItem $cap -File -ErrorAction SilentlyContinue)) {
+foreach ($f in (Get-ChildItem $cap -File -Recurse -ErrorAction SilentlyContinue)) {
     $bytes = [System.IO.File]::ReadAllBytes($f.FullName); $text = [System.Text.Encoding]::UTF8.GetString($bytes)
     foreach ($s in ($pw2 + $script:secrets)) { if ($s -and $s.Length -ge 12 -and $text.Contains($s)) { $leak += $f.Name } }
 }

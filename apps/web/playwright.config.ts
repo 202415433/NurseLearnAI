@@ -35,6 +35,9 @@ export default defineConfig({
             testMatch: /apprentissage\.spec\.ts/,
             timeout: 180_000,
             retries: 0,
+            // Pile réelle sous Docker (Windows, CI) : rendus serveur plus lents qu'en local ; attente seulement,
+            // aucune assertion assouplie.
+            expect: { timeout: 15_000 },
             use: { ...devices["Desktop Chrome"], channel: "chrome", trace: "off" as const },
           },
         ]
