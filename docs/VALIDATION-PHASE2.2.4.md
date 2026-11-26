@@ -200,6 +200,19 @@ Constats des passages Windows (25/11) et corrections :
   EOF », conteneur web « unhealthy ») alors que le poste n'avait que 0,5 Go libre sur 15,7 Go (moteur Docker :
   7,6 Go). Le script journalise désormais la mémoire libre avant chaque étape lourde et la fin de sortie du
   conteneur Web lorsqu'il s'interrompt.
+- **4e passage (26/11, 17 h 00, `8ac7782`)** : **70 contrôles 2.2.4 sur 71 réussis** — 22/22 parcours,
+  484 tests, Web (78 tests Vitest, construction de production), intégrité. Seul échec : la chaîne de
+  non-régression, pour trois causes, toutes traitées :
+  1. *reliquats de mes parcours* : archiver une édition laisse ses versions de modules et de leçons
+     publiées (conception 0006) ; trois passages en avaient laissé 9, comptées par le contrôle 2.2.2-a
+     « aucun contenu publié ». L'archivage de fin de passage archive désormais aussi ces versions (workflow
+     éditorial, jamais de suppression) et un mode `--archive-leftovers` traite les reliquats des passages
+     antérieurs **avant** la chaîne ; contrôle ajouté : contenus fictifs publiés = 0|0|0 ;
+  2. *inventaire D14 non étendu* : `security_definer_verrouillees` comparait à l'inventaire exact de 0010 ;
+     inventaire exact de 0012 ajouté (13 fonctions, toutes non exécutables par PUBLIC, `search_path` fixé) ;
+  3. *RustFS injoignable depuis Windows* (-1 sur 127.0.0.1:9000) jusqu'au redémarrage de RustFS par R3,
+     puis 403 attendu dans 2.2.3-d : relais de port de Docker Desktop. Sonde ajoutée avant la chaîne
+     (403 exigé), avec redémarrage non destructif du seul conteneur s3 si nécessaire, journalisé.
 **CI** : 22 parcours ajoutés au job « Parcours médias » (même pile réelle, ClamAV réel) ; 8 jobs inchangés.
 
 ## 11. Tests adversariaux (25)

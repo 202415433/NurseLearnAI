@@ -100,6 +100,19 @@ docker compose build s3-init 2>&1 | Out-Null
 $invBefore = Json (Ops "--inventory")
 Log "    objets S3 : $(if ($invBefore) { $invBefore | ConvertTo-Json -Compress } else { 'illisible' })"
 
+# Préparation / archivage des contenus fictifs (conteneur Python éphémère sur le réseau de la pile).
+function SetupPy([string]$fixtures, [string]$extra, [string]$cmd) {
+    New-Item -ItemType Directory -Force -Path $fixtures | Out-Null
+    (docker run --rm --network nurselearn_default -v "${root}:/repo" -v "${fixtures}:/fixtures" -w /repo `
+        -e API_URL=http://api:8000 -e "ADMIN_DSN=postgresql://${PGU}:${PGPW}@postgres:5432/${PGDB}" `
+        -e "REDIS_URL=redis://:$($envVars['REDIS_PASSWORD'])@redis:6379/0" -e S3_ENDPOINT=http://s3:9000 `
+        -e S3_UPLOADER_KEY=nl-api-uploader -e "S3_UPLOADER_SECRET=$($envVars['S3_API_SECRET_KEY'])" `
+        -e QUARANTINE_BUCKET=nl-media-quarantine -e FIXTURES_DIR=/fixtures -e PYTHONDONTWRITEBYTECODE=1 `
+        python:3.12-slim sh -c "pip install -q --disable-pip-version-check --root-user-action=ignore -e services/api $extra >/dev/null 2>&1 && $cmd" 2>&1 | Out-String)
+}
+# Contenus encore publiés des programmes fictifs de parcours (code « e2e-<tag>- ») : éditions, versions.
+$FICTIVE_PUBLISHED = "SELECT (SELECT count(*) FROM program_releases r JOIN programs p ON p.id = r.program_id WHERE p.code ~ '^e2e-[0-9a-f]{6}-' AND r.status = 'published') || '|' || (SELECT count(DISTINCT mv.id) FROM programs p JOIN program_releases r ON r.program_id = p.id JOIN program_release_modules m ON m.release_id = r.id JOIN module_versions mv ON mv.id = m.module_version_id WHERE p.code ~ '^e2e-[0-9a-f]{6}-' AND mv.status = 'published') || '|' || (SELECT count(DISTINCT lv.id) FROM programs p JOIN program_releases r ON r.program_id = p.id CROSS JOIN LATERAL nl_release_lessons(r.id) x JOIN lesson_versions lv ON lv.id = x.lesson_version_id WHERE p.code ~ '^e2e-[0-9a-f]{6}-' AND lv.status = 'published')"
+
 # Mémoire disponible (diagnostic) et construction des images UNE PAR UNE avant la chaîne : la
 # non-régression 1.2 lance « docker compose up --build », qui construit toutes les images en parallèle
 # (dont « next build ») ; sur un poste à mémoire limitée, le moteur Docker s'interrompait (EOF, mémoire
@@ -116,6 +129,34 @@ foreach ($svc in @("s3-init", "migrate", "api", "media-delivery", "media-worker"
     $built += "$svc=$LASTEXITCODE"
 }
 Result "images_construites_une_par_une" (@($built | Where-Object { $_ -notmatch '=0$' }).Count -eq 0) ($built -join " ")
+
+# Reliquats des passages précédents : archiver une édition laisse ses versions de modules et de leçons
+# publiées (conception 0006) ; le contrôle 2.2.2-a « aucun contenu publié » les compte. Archivage motivé
+# par le workflow éditorial (jamais de suppression), AVANT la chaîne de non-régression.
+docker compose up -d --wait postgres redis s3 api 2>&1 | Out-Null
+
+# RustFS joignable depuis Windows (127.0.0.1:9000, accès anonyme refusé = 403) : les contrôles R3, 2.2.3-b
+# et 2.2.3-c l'interrogent depuis l'hôte. Au passage du 26/11, le relais de port de Docker Desktop ne
+# répondait plus (-1, aucune réponse) jusqu'au redémarrage de RustFS par R3. Sonde, et si besoin
+# redémarrage NON destructif du seul conteneur s3 (volume conservé), comme le fait R3 ; journalisé.
+function S3Probe {
+    try { $r = Invoke-WebRequest -UseBasicParsing -Uri "http://127.0.0.1:9000/nl-media-clean/" -TimeoutSec 15 -ErrorAction Stop; return "$([int]$r.StatusCode)" }
+    catch { if ($_.Exception.Response) { return "$([int]$_.Exception.Response.StatusCode)" } else { return "-1 ($($_.Exception.Message))" } }
+}
+$probe = S3Probe
+$probeNote = "sonde=$probe"
+if ($probe -ne "403") {
+    docker compose restart s3 2>&1 | Out-Null
+    docker compose up -d --wait s3 2>&1 | Out-Null
+    $probe = S3Probe
+    $probeNote += " ; après redémarrage de s3 : $probe"
+}
+Result "rustfs_joignable_depuis_windows_anonyme_403" ($probe -eq "403") $probeNote
+$fxPre = Join-Path $env:TEMP "nl-e2e-reliquats-$stamp"
+$left = SetupPy $fxPre "" "python scripts/e2e_learning_setup.py --archive-leftovers"
+Remove-Item -LiteralPath $fxPre -Recurse -Force -ErrorAction SilentlyContinue
+$leftPub = Psql $FICTIVE_PUBLISHED
+Result "reliquats_fictifs_archives_avant_non_regression" ($left -match '"versions_archived"' -and $leftPub -eq "0|0|0") "$((($left -split "`n") | Where-Object { $_.Trim() } | Select-Object -Last 1)) ; publiés (éditions|versions de module|versions de leçon) = $leftPub"
 
 # -----------------------------------------------------------------------------
 # 2. Non-régression complète : 2.2.3-e (e3) → 2.2.3-d → R3 → D14 → … → 1.2
@@ -251,12 +292,7 @@ LogMem "avant les parcours"
 docker compose --profile media up -d --wait --build web 2>&1 | Out-Null
 $fx = Join-Path $env:TEMP "nl-e2e-learning-$stamp"
 New-Item -ItemType Directory -Force $fx | Out-Null
-$setupOut = (docker run --rm --network nurselearn_default -v "${root}:/repo" -v "${fx}:/fixtures" -w /repo `
-    -e API_URL=http://api:8000 -e "ADMIN_DSN=postgresql://${PGU}:${PGPW}@postgres:5432/${PGDB}" `
-    -e "REDIS_URL=redis://:$($envVars['REDIS_PASSWORD'])@redis:6379/0" -e S3_ENDPOINT=http://s3:9000 `
-    -e S3_UPLOADER_KEY=nl-api-uploader -e "S3_UPLOADER_SECRET=$($envVars['S3_API_SECRET_KEY'])" `
-    -e QUARANTINE_BUCKET=nl-media-quarantine -e FIXTURES_DIR=/fixtures -e PYTHONDONTWRITEBYTECODE=1 `
-    python:3.12-slim sh -c "pip install -q --disable-pip-version-check --root-user-action=ignore -e services/api imageio-ffmpeg >/dev/null 2>&1 && python scripts/e2e_learning_setup.py > /fixtures/learning.json" 2>&1 | Out-String)
+$setupOut = SetupPy $fx "imageio-ffmpeg" "python scripts/e2e_learning_setup.py > /fixtures/learning.json"
 $setup = $null
 try { $setup = Get-Content (Join-Path $fx "learning.json") -Raw -Encoding UTF8 | ConvertFrom-Json } catch { $setup = $null }
 Result "preparation_donnees_fictives_non_medicales" ($null -ne $setup -and $setup.public.release -and $setup.private.release) "comptes=$(if ($setup) { @($setup.accounts.PSObject.Properties).Count } else { 0 }) $((($setupOut -split "`n") | Select-Object -Last 2) -join ' ')"
@@ -295,10 +331,9 @@ foreach ($f in (Get-ChildItem $cap -File -Recurse -ErrorAction SilentlyContinue)
 }
 Result "captures_et_rapports_sans_secret" ($leak.Count -eq 0) "fichiers=$(@($leak | Select-Object -Unique) -join ',')"
 # Les éditions fictives quittent le catalogue (archivage motivé) ; inscriptions et historique restent.
-$arch = (docker run --rm --network nurselearn_default -v "${root}:/repo" -v "${fx}:/fixtures" -w /repo `
-    -e API_URL=http://api:8000 -e ADMIN_DSN=unused -e PYTHONDONTWRITEBYTECODE=1 `
-    python:3.12-slim sh -c "pip install -q --disable-pip-version-check --root-user-action=ignore -e services/api >/dev/null 2>&1 && python scripts/e2e_learning_setup.py --archive /fixtures/learning.json" 2>&1 | Out-String)
-Result "editions_fictives_archivees" ($arch -match '"archived"') (($arch -split "`n" | Select-Object -Last 1).Trim())
+$arch = SetupPy $fx "" "python scripts/e2e_learning_setup.py --archive /fixtures/learning.json"
+$fictPub = Psql $FICTIVE_PUBLISHED
+Result "editions_fictives_archivees" ($arch -match '"archived"' -and $fictPub -eq "0|0|0") "$((($arch -split "`n") | Where-Object { $_.Trim() } | Select-Object -Last 1)) ; publiés (éditions|versions de module|versions de leçon) = $fictPub"
 Remove-Item -LiteralPath $fx -Recurse -Force -ErrorAction SilentlyContinue
 Result "fichiers_temporaires_retires" (-not (Test-Path -LiteralPath $fx)) ""
 

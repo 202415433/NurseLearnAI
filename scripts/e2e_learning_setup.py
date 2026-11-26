@@ -11,6 +11,8 @@ au réseau Docker de la pile ; jamais en production). Crée, par le workflow éd
 Aucun contenu médical : textes de démonstration sans portée clinique. Aucune suppression.
 Sortie : une ligne JSON (identifiants et comptes) sur la sortie standard.
 
+`--archive-leftovers` (avant la non-régression) : archive les versions restées publiées des passages
+terminés (programmes fictifs archivés), sans fichier.
 `--archive <fichier JSON>` (après les parcours) : ARCHIVE les deux éditions fictives par le workflow
 éditorial (relecteurs fictifs) ; elles quittent le catalogue, l'historique et les inscriptions restent.
 """
@@ -211,27 +213,86 @@ def course(
     return {"program": program, "release": release, "modules": built}
 
 
+# Versions encore « publiées » des programmes fictifs de parcours dont plus aucune édition n'est publiée
+# (archiver une édition laisse ses versions de modules et de leçons publiées, par conception de 0006) :
+# passages courants ET antérieurs, programmes reconnus à leur code « e2e-<tag>- » et à leur statut archivé.
+LEFTOVERS = """
+SELECT DISTINCT k, v, p.organization_id IS NOT NULL
+FROM programs p
+JOIN program_releases r ON r.program_id = p.id
+CROSS JOIN LATERAL (
+    SELECT 'module-versions', mv.id FROM program_release_modules prm
+    JOIN module_versions mv ON mv.id = prm.module_version_id
+    WHERE prm.release_id = r.id AND mv.status = 'published'
+    UNION ALL
+    SELECT 'lesson-versions', lv.id FROM nl_release_lessons(r.id) x
+    JOIN lesson_versions lv ON lv.id = x.lesson_version_id
+    WHERE lv.status = 'published'
+) AS t(k, v)
+WHERE p.code ~ '^e2e-[0-9a-f]{6}-' AND p.status = 'archived'
+  AND NOT EXISTS (SELECT 1 FROM program_releases o WHERE o.program_id = p.id AND o.status = 'published')
+ORDER BY 1, 2
+"""
+
+
+REASON = {"reason": "Fin des parcours fictifs 2.2.4"}
+
+
+STALE_RELEASES = """
+SELECT r.id, p.organization_id IS NOT NULL FROM program_releases r JOIN programs p ON p.id = r.program_id
+WHERE p.code ~ '^e2e-[0-9a-f]{6}-' AND r.status = 'published' ORDER BY r.created_at
+"""
+
+
 def archive(path: str) -> int:
-    """Retire du catalogue les éditions fictives d'un passage (archivage motivé, jamais de suppression)."""
+    """Retire du catalogue les contenus fictifs d'un passage, par le workflow éditorial (archivage motivé,
+    jamais de suppression) : les deux éditions, puis les versions de modules et de leçons restées publiées."""
     data = json.loads(Path(path).read_text(encoding="utf-8"))
-    for course_key, reviewer_key in (("public", "reviewer"), ("private", "orgReviewer")):
-        who = data["accounts"][reviewer_key]
-        token = must(
+    tokens = {}
+    for key in ("reviewer", "orgReviewer"):
+        who = data["accounts"][key]
+        tokens[key] = must(
             call("POST", "/api/v1/auth/login", body={"email": who["email"], "password": who["password"]}), 200
         )["session_token"]
+    for course_key, reviewer_key in (("public", "reviewer"), ("private", "orgReviewer")):
         release = data[course_key]["release"]
-        must(
-            call("POST", f"{E}/releases/{release}/archive", token, {"reason": "Fin des parcours fictifs 2.2.4"}),
-            200,
-            409,
-        )
-    print(json.dumps({"archived": [data["public"]["release"], data["private"]["release"]]}))
+        must(call("POST", f"{E}/releases/{release}/archive", tokens[reviewer_key], REASON), 200, 409)
+    count = archive_leftovers(tokens)
+    print(json.dumps({"archived": [data["public"]["release"], data["private"]["release"]], "versions_archived": count}))
     return 0
+
+
+def archive_leftovers(tokens: dict | None = None) -> int:
+    """Archive (workflow éditorial, relecteurs fictifs) les versions restées publiées des passages terminés.
+
+    Sans jetons (mode « --archive-leftovers », avant la non-régression) : les relecteurs fictifs STABLES
+    reçoivent un nouveau mot de passe aléatoire, comme à chaque préparation, puis se connectent.
+    """
+    if tokens is None:
+        tokens = {
+            "reviewer": account("relecteur", "medical_reviewer")["_token"],
+            "orgReviewer": account("relecteur-etab-a", "medical_reviewer", org("A"))["_token"],
+        }
+    with psycopg.connect(ADMIN) as c:
+        # Éditions fictives encore publiées (passage interrompu avant son archivage).
+        stale = c.execute(STALE_RELEASES).fetchall()
+    for release, private in stale:
+        token = tokens["orgReviewer" if private else "reviewer"]
+        must(call("POST", f"{E}/releases/{release}/archive", token, REASON), 200)
+    with psycopg.connect(ADMIN) as c:
+        leftovers = c.execute(LEFTOVERS).fetchall()
+    for kind, entity, private in leftovers:
+        token = tokens["orgReviewer" if private else "reviewer"]
+        must(call("POST", f"{E}/{kind}/{entity}/archive", token, REASON), 200)
+    return len(stale) + len(leftovers)
 
 
 def main() -> int:
     if len(sys.argv) == 3 and sys.argv[1] == "--archive":
         return archive(sys.argv[2])
+    if len(sys.argv) == 2 and sys.argv[1] == "--archive-leftovers":
+        print(json.dumps({"versions_archived": archive_leftovers()}))
+        return 0
     fixtures()
     org_a, org_b = org("A"), org("B")
     accounts = {

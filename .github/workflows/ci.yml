@@ -411,8 +411,11 @@ jobs:
         if: always()
         run: |
           [ -f "$RUNNER_TEMP/e2e-media/learning.json" ] || exit 0
+          get() { grep -E "^$1=" .env | head -1 | cut -d= -f2-; }
+          # Éditions, puis versions de modules et de leçons restées publiées (lecture SQL des reliquats).
           docker run --rm --network nurselearn_default -v "$PWD:/repo" -v "$RUNNER_TEMP/e2e-media:/fixtures" -w /repo \
-            -e API_URL=http://api:8000 -e ADMIN_DSN=unused -e PYTHONDONTWRITEBYTECODE=1 \
+            -e API_URL=http://api:8000 -e "ADMIN_DSN=postgresql://$(get POSTGRES_USER):$(get POSTGRES_PASSWORD)@postgres:5432/$(get POSTGRES_DB)" \
+            -e PYTHONDONTWRITEBYTECODE=1 \
             python:3.12-slim sh -c "pip install -q --disable-pip-version-check --root-user-action=ignore -e services/api && python scripts/e2e_learning_setup.py --archive /fixtures/learning.json"
       - name: Bilan — 24 + 22 réussis, aucun échec, aucun saut, aucune instabilité
         if: always()
