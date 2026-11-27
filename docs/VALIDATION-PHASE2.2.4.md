@@ -213,6 +213,18 @@ Constats des passages Windows (25/11) et corrections :
   3. *RustFS injoignable depuis Windows* (-1 sur 127.0.0.1:9000) jusqu'au redémarrage de RustFS par R3,
      puis 403 attendu dans 2.2.3-d : relais de port de Docker Desktop. Sonde ajoutée avant la chaîne
      (403 exigé), avec redémarrage non destructif du seul conteneur s3 si nécessaire, journalisé.
+- **5e passage (26/11, 18 h 25, `f1bda99`)** : **72 contrôles sur 73**. Les trois corrections précédentes
+  tiennent (2.2.3-d et toute la chaîne antérieure : 0 échec). Seul échec : le compteur de rechargements de
+  clamd du contrôle 2.2.3-e, bloqué à 11 depuis le 25/11 21 h 55. Diagnostic sur le poste : clamd recharge
+  bien (son journal `/var/log/clamav/clamd.log` montre chaque rechargement de contrôle, ex. 26/11 22:23 et
+  23:46 UTC) et `logs --tail` les montre aussi ; seule la lecture COMPLÈTE du journal Docker du conteneur
+  s'arrête au 11e — signature d'une entrée tronquée lors des arrêts brutaux du moteur Docker (passages
+  sous mémoire insuffisante). Correction : le contrôle compte désormais dans le journal propre de clamd
+  (même exigence : un rechargement de plus et version chargée = version sur disque).
+  Observation (risque résiduel, non corrigé ici) : les contrôles « aucun secret dans les journaux » de
+  1.2, 2.1, 2.2.3-c, 2.2.3-d et R3 lisent aussi le journal Docker complet ; sur ce poste, la partie
+  postérieure à l'entrée tronquée n'est pas lue pour clamd. La recréation du conteneur (sans perte de
+  données) rétablirait la lecture complète ; non faite sans votre accord.
 **CI** : 22 parcours ajoutés au job « Parcours médias » (même pile réelle, ClamAV réel) ; 8 jobs inchangés.
 
 ## 11. Tests adversariaux (25)

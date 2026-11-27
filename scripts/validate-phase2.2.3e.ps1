@@ -178,16 +178,21 @@ $ping = Dc freshclam @('clamdscan', '--config-file=/etc/clamav/clamd.conf', '--p
 Result "notification_par_le_socket_depuis_freshclam" ($ping.Code -eq 0 -and $fcNet -notmatch 'media-scan') "ping=$($ping.Code) ; réseaux freshclam=$fcNet (aucun accès TCP à clamd)"
 function Loaded { (Dc media-worker @('python', '-c', 'from app.core.config import get_settings as g; from app.workers.clamd import ClamdClient as C; s = g(); print(C(s.clamd_host, s.clamd_port, 10).version().signature_version)')).Out }
 function OnDisk { ((Dc freshclam @('sh', '-c', 'for f in daily.cld daily.cvd; do [ -s /var/lib/clamav/$f ] && sigtool --info /var/lib/clamav/$f && break; done')).Out -split "`n" | Where-Object { $_ -match '^Version:' } | ForEach-Object { ($_ -split '\s+')[1] }) -join "" }
-$before = @((docker compose --profile media logs clamd 2>&1 | Out-String) -split "`n" | Where-Object { $_ -match 'Database correctly reloaded' }).Count
+# Rechargements comptés dans le journal PROPRE de clamd (/var/log/clamav/clamd.log, LogFile), et non dans
+# « docker compose logs » : après un arrêt brutal du moteur Docker, la lecture complète du journal Docker
+# du conteneur s'arrête sur l'entrée tronquée (constaté le 26/11 : 11 rechargements visibles, alors que
+# clamd.log et « logs --tail » montraient les suivants). Exigence inchangée : un rechargement de plus.
+function Reloads { $r = Dc clamd @('sh', '-c', "grep -c 'Database correctly reloaded' /var/log/clamav/clamd.log || true"); if ("$($r.Out)" -match '^\d+$') { [int]$r.Out } else { -1 } }
+$before = Reloads
 $reload = Dc freshclam @('clamdscan', '--config-file=/etc/clamav/clamd.conf', '--reload') 'clamav'
 $after = $before
 for ($i = 0; $i -lt 60; $i++) {
-    $after = @((docker compose --profile media logs clamd 2>&1 | Out-String) -split "`n" | Where-Object { $_ -match 'Database correctly reloaded' }).Count
+    $after = Reloads
     if ($after -gt $before -and (Loaded) -eq (OnDisk)) { break }
     Start-Sleep -Seconds 5
 }
 $ld = Loaded; $od = OnDisk
-Result "rechargement_effectif_version_chargee_egale_disque" ($reload.Code -eq 0 -and $after -gt $before -and $ld -eq $od -and $ld) "RELOAD=$($reload.Out) ; rechargements $before -> $after ; chargée=$ld ; disque=$od"
+Result "rechargement_effectif_version_chargee_egale_disque" ($reload.Code -eq 0 -and $before -ge 0 -and $after -gt $before -and $ld -eq $od -and $ld) "RELOAD=$($reload.Out) ; rechargements $before -> $after ; chargée=$ld ; disque=$od"
 $notified = ((docker compose --profile media logs freshclam 2>&1 | Out-String) -match 'Clamd successfully notified')
 $tmpErr = ((docker compose --profile media logs --since 30m freshclam 2>&1 | Out-String) -match "Can't connect to clamd through /tmp/clamd.sock")
 Result "freshclam_plus_aucun_echec_de_notification" (-not $tmpErr) "notification réussie observée=$notified (seulement si une mise à jour a eu lieu)"

@@ -156,7 +156,7 @@ $fxPre = Join-Path $env:TEMP "nl-e2e-reliquats-$stamp"
 $left = SetupPy $fxPre "" "python scripts/e2e_learning_setup.py --archive-leftovers"
 Remove-Item -LiteralPath $fxPre -Recurse -Force -ErrorAction SilentlyContinue
 $leftPub = Psql $FICTIVE_PUBLISHED
-Result "reliquats_fictifs_archives_avant_non_regression" ($left -match '"versions_archived"' -and $leftPub -eq "0|0|0") "$((($left -split "`n") | Where-Object { $_.Trim() } | Select-Object -Last 1)) ; publiés (éditions|versions de module|versions de leçon) = $leftPub"
+Result "reliquats_fictifs_archives_avant_non_regression" ($left -match '"versions_archived"' -and $leftPub -eq "0|0|0") "$((($left -split "`r?`n") | Where-Object { $_.Trim() } | Select-Object -Last 1)) ; publiés (éditions|versions de module|versions de leçon) = $leftPub"
 
 # -----------------------------------------------------------------------------
 # 2. Non-régression complète : 2.2.3-e (e3) → 2.2.3-d → R3 → D14 → … → 1.2
@@ -333,7 +333,7 @@ Result "captures_et_rapports_sans_secret" ($leak.Count -eq 0) "fichiers=$(@($lea
 # Les éditions fictives quittent le catalogue (archivage motivé) ; inscriptions et historique restent.
 $arch = SetupPy $fx "" "python scripts/e2e_learning_setup.py --archive /fixtures/learning.json"
 $fictPub = Psql $FICTIVE_PUBLISHED
-Result "editions_fictives_archivees" ($arch -match '"archived"' -and $fictPub -eq "0|0|0") "$((($arch -split "`n") | Where-Object { $_.Trim() } | Select-Object -Last 1)) ; publiés (éditions|versions de module|versions de leçon) = $fictPub"
+Result "editions_fictives_archivees" ($arch -match '"archived"' -and $fictPub -eq "0|0|0") "$((($arch -split "`r?`n") | Where-Object { $_.Trim() } | Select-Object -Last 1)) ; publiés (éditions|versions de module|versions de leçon) = $fictPub"
 Remove-Item -LiteralPath $fx -Recurse -Force -ErrorAction SilentlyContinue
 Result "fichiers_temporaires_retires" (-not (Test-Path -LiteralPath $fx)) ""
 
