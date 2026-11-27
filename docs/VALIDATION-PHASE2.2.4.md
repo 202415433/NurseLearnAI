@@ -225,6 +225,11 @@ Constats des passages Windows (25/11) et corrections :
   1.2, 2.1, 2.2.3-c, 2.2.3-d et R3 lisent aussi le journal Docker complet ; sur ce poste, la partie
   postérieure à l'entrée tronquée n'est pas lue pour clamd. La recréation du conteneur (sans perte de
   données) rétablirait la lecture complète ; non faite sans votre accord.
+- **6e passage (26/11, 23 h 06, `585c01d`)** : **72 contrôles sur 73** ; le contrôle du rechargement de
+  clamd réussit désormais (15 → 16, version chargée = disque). Seul échec : `pip_audit_sans_vulnerabilite`
+  (2.1), sans vulnérabilité signalée — délai de lecture dépassé vers pypi.org (ReadTimeout, 15 s par
+  défaut). Délai de pip-audit porté à 60 s dans les scripts 2.0 et 2.1 (aucun contrôle assoupli : toute
+  vulnérabilité reste bloquante, `--strict` conservé).
 **CI** : 22 parcours ajoutés au job « Parcours médias » (même pile réelle, ClamAV réel) ; 8 jobs inchangés.
 
 ## 11. Tests adversariaux (25)
