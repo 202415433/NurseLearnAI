@@ -169,6 +169,9 @@ foreach ($pf in @(Get-CimInstance Win32_PageFileUsage -ErrorAction SilentlyConti
 function ProcGB([string[]]$names) { [math]::Round((@(Get-Process -Name $names -ErrorAction SilentlyContinue) | Measure-Object WorkingSet64 -Sum).Sum / 1GB, 2) }
 Info "WSL2 (vmmem / vmmemWSL) : $(ProcGB @('vmmem', 'vmmemWSL')) Go ; Docker Desktop : $(ProcGB @('Docker Desktop', 'com.docker.backend', 'com.docker.build')) Go"
 Info "Node.js : $(ProcGB @('node')) Go ; Chrome : $(ProcGB @('chrome')) Go ; Edge : $(ProcGB @('msedge')) Go ; Playwright : $(ProcGB @('playwright', 'chrome-headless-shell')) Go"
+# Plus gros consommateurs (diagnostic seulement : aucune application n'est fermée).
+$top = @(Get-Process -ErrorAction SilentlyContinue | Group-Object ProcessName | ForEach-Object { [pscustomobject]@{ Name = $_.Name; GB = [math]::Round(($_.Group | Measure-Object WorkingSet64 -Sum).Sum / 1GB, 2); Commit = [math]::Round(($_.Group | Measure-Object PrivateMemorySize64 -Sum).Sum / 1GB, 2) } } | Sort-Object Commit -Descending | Select-Object -First 12)
+Info "plus gros consommateurs (mémoire privée engagée / résidente) : $(($top | ForEach-Object { "$($_.Name) $($_.Commit)/$($_.GB) Go" }) -join ' ; ')"
 $dstats = (docker stats --no-stream --format '{{.Name}}={{.MemUsage}}' 2>&1 | ForEach-Object { "$_" })
 foreach ($l in $dstats) { if ($l -match '^nurselearn') { Info "conteneur $l" } }
 $me = $PID

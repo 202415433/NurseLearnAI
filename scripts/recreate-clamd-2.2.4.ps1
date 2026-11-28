@@ -89,7 +89,7 @@ docker compose --profile media config clamd > (Join-Path $bk "configuration-comp
 Result "configuration_valide" ($LASTEXITCODE -eq 0) ""
 $volsBefore = @(docker volume ls --format "{{.Name}}" 2>$null | Where-Object { $_ -like "nurselearn*" } | Sort-Object)
 # 3. Signatures présentes.
-$sigs = Dc freshclam @('sh', '-c', 'ls -l /var/lib/clamav/ | grep -E "\.(cvd|cld)$"')
+$sigs = Dc freshclam @('sh', '-c', 'ls -l /var/lib/clamav/*.cvd /var/lib/clamav/*.cld 2>/dev/null')
 $diskBefore = DiskVer
 Log "    signatures (volume clamav-db) : $($sigs.Out -replace "`n", ' | ')"
 Result "signatures_presentes" ($sigs.Out -match 'main\.c[lv]d' -and $sigs.Out -match 'daily\.c[lv]d' -and $sigs.Out -match 'bytecode\.c[lv]d') "daily=$diskBefore"
@@ -125,7 +125,7 @@ for ($i = 0; $i -lt 180; $i++) {
 }
 Result "clamd_demarre_nouveau_conteneur" ($cid2 -and $cid2 -ne $cid) "$cid -> $cid2"
 Result "clamd_healthy" ($h -eq "healthy") $h
-$sigs2 = Dc freshclam @('sh', '-c', 'ls -l /var/lib/clamav/ | grep -E "\.(cvd|cld)$"')
+$sigs2 = Dc freshclam @('sh', '-c', 'ls -l /var/lib/clamav/*.cvd /var/lib/clamav/*.cld 2>/dev/null')
 $disk2 = DiskVer
 Result "signatures_toujours_presentes" ($sigs2.Out -match 'daily\.c[lv]d' -and $disk2 -eq $diskBefore) "daily=$disk2"
 $sc = SelfCheck
