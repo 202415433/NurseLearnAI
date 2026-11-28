@@ -288,13 +288,26 @@ Constats des passages Windows (25/11) et corrections :
 | L6 — dépendance à la publication des signatures ClamAV | Politique **inchangée** : signatures de moins de 48 h (worker) et 47 h (tests). Une pause de publication officielle (25/11 06:26 UTC → au moins 28/11, daily 28194) bloque toute validation de média et toute validation complète du projet. Proposition de résilience (sans assouplissement) : [PROPOSITION-RESILIENCE-ANTIVIRUS](PROPOSITION-RESILIENCE-ANTIVIRUS.md) |
 | L7 — nouveaux téléversements pendant une péremption | Restent en quarantaine (aucun verdict « clean » possible) ; repris quand les signatures redeviennent valides (§ proposition) — aucun média n'est servi sans verdict valide |
 | L8 — mémoire du poste Windows de validation | 15,7 Go, moteur Docker 7,6 Go, souvent < 1 Go libre : arrêts brutaux du moteur observés (25/11). Contrôle préalable `scripts/preflight-phase2.2.4.ps1` (disponible ≥ 2 Go, marge d'engagement ≥ 4 Go) ; mesures journalisées avant et pendant le passage |
-| L9 — journal Docker de clamd tronqué | Lecture complète arrêtée sur une entrée tronquée (arrêts du moteur) ; le rechargement est désormais compté dans le journal propre de clamd. Recréation ciblée autorisée le 28/11 : `scripts/recreate-clamd-2.2.4.ps1` (sauvegarde préalable, volumes conservés) — résultat consigné ci-dessous |
+| L9 — journal Docker de clamd tronqué | **Résolu le 28/11** par la recréation ciblée du seul conteneur clamd (`scripts/recreate-clamd-2.2.4.ps1`, 17/17, volumes conservés) : nouveau journal entièrement lisible. Le rechargement reste compté dans le journal propre de clamd |
 | L10 — audit des anciens journaux | La partie de l'ancien journal Docker de clamd postérieure à l'entrée tronquée n'a **jamais** été lue : elle n'est pas auditée. Seuls la lecture possible, les dernières lignes et `clamd.log` sont sauvegardés et contrôlés |
 
 **Conditions avant production** : D9, D10, audit externe, R3 (secrets, rotation, WORM), D3-2/D3-4, sauvegardes
 de production (E3-1 à E3-3), L1, AIPD et politique de rétention de l'historique d'apprentissage.
 
-**Recréation ciblée de clamd (L9)** : *à consigner après exécution de `scripts/recreate-clamd-2.2.4.ps1`.*
+**Recréation ciblée de clamd (L9, 28/11 18 h 43, `3deabae`) : 17/17 contrôles réussis.** Sauvegarde préalable
+dans `backups\clamd-avant-recreation-20261128-184330` (hors Git) : lecture complète possible de l'ancien journal
+Docker (1 276 lignes), 5 000 dernières lignes, `clamd.log` (1 796 lignes). Montages identifiés (volumes
+`clamav-db`, `clamav-sock`, `clamd.conf` en lecture seule), configuration valide, signatures présentes
+(daily 28195), aucune analyse en cours. Commande unique : `docker compose --profile media up -d --no-deps
+--force-recreate clamd`. Après : nouveau conteneur healthy, signatures conservées, version chargée = disque
+(28195, 2,0 h), socket et notification FreshClam opérationnels (rechargement 0 → 1 constaté), worker sain,
+nouveau journal Docker entièrement lisible (lecture complète = lecture par la fin = 55 lignes), aucun secret
+dans les journaux accessibles, volumes inchangés. **Limite (L10)** : la partie de l'ancien journal Docker
+postérieure à l'entrée tronquée n'a jamais été lue ; elle n'est pas auditée.
+
+**Signatures ClamAV** : nouvelle publication officielle le 28/11 à 21 h 42 UTC (daily 28195), téléchargée par
+FreshClam à 23 h 00 UTC, chargée par clamd. Contrôle préalable du 28/11 18 h 44 : 24/25 conditions, seule la
+mémoire disponible bloque (0,5 Go pour 2 Go exigés ; marge d'engagement 11,6 Go).
 
 **7e passage (27/11, 14 h 38, `355a529`)** : pip-audit réussi (délai de 60 s suffisant) ; tous les autres échecs
 (31) découlent des signatures ClamAV périmées (daily 28194, 61,7 h puis 63,1 h) : préparations des tests ClamAV
