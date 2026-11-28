@@ -111,7 +111,7 @@ function SetupPy([string]$fixtures, [string]$extra, [string]$cmd) {
         python:3.12-slim sh -c "pip install -q --disable-pip-version-check --root-user-action=ignore -e services/api $extra >/dev/null 2>&1 && $cmd" 2>&1 | Out-String)
 }
 # Contenus encore publiés des programmes fictifs de parcours (code « e2e-<tag>- ») : éditions, versions.
-$FICTIVE_PUBLISHED = "SELECT (SELECT count(*) FROM program_releases r JOIN programs p ON p.id = r.program_id WHERE p.code ~ '^e2e-[0-9a-f]{6}-' AND r.status = 'published') || '|' || (SELECT count(DISTINCT mv.id) FROM programs p JOIN program_releases r ON r.program_id = p.id JOIN program_release_modules m ON m.release_id = r.id JOIN module_versions mv ON mv.id = m.module_version_id WHERE p.code ~ '^e2e-[0-9a-f]{6}-' AND mv.status = 'published') || '|' || (SELECT count(DISTINCT lv.id) FROM programs p JOIN program_releases r ON r.program_id = p.id CROSS JOIN LATERAL nl_release_lessons(r.id) x JOIN lesson_versions lv ON lv.id = x.lesson_version_id WHERE p.code ~ '^e2e-[0-9a-f]{6}-' AND lv.status = 'published')"
+$FICTIVE_PUBLISHED = "SELECT (SELECT count(*) FROM program_releases r JOIN programs p ON p.id = r.program_id WHERE p.code ~ '^e2e-[0-9a-f]{6}-' AND r.status = 'published') || '|' || (SELECT count(DISTINCT mv.id) FROM programs p JOIN program_releases r ON r.program_id = p.id JOIN program_release_modules m ON m.release_id = r.id JOIN module_versions mv ON mv.id = m.module_version_id WHERE p.code ~ '^e2e-[0-9a-f]{6}-' AND mv.status = 'published' AND NOT nl_module_version_in_published_release(mv.id)) || '|' || (SELECT count(DISTINCT lv.id) FROM programs p JOIN program_releases r ON r.program_id = p.id CROSS JOIN LATERAL nl_release_lessons(r.id) x JOIN lesson_versions lv ON lv.id = x.lesson_version_id WHERE p.code ~ '^e2e-[0-9a-f]{6}-' AND lv.status = 'published' AND NOT nl_lesson_version_in_published_release(lv.id))"
 
 # Mémoire disponible (diagnostic) et construction des images UNE PAR UNE avant la chaîne : la
 # non-régression 1.2 lance « docker compose up --build », qui construit toutes les images en parallèle
@@ -119,10 +119,16 @@ $FICTIVE_PUBLISHED = "SELECT (SELECT count(*) FROM program_releases r JOIN progr
 # insuffisante). Les images construites ici sont reprises du cache : aucune étape ni contrôle n'est retiré.
 $ramGo = try { [math]::Round((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB, 1) } catch { "?" }
 function FreeGo { try { [math]::Round((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB, 1) } catch { "?" } }
-function LogMem([string]$when) { Log "    mémoire libre du poste ($when) : $(FreeGo) Go" }
+function LogMem([string]$when) {
+    $m = try { Get-CimInstance Win32_PerfFormattedData_PerfOS_Memory } catch { $null }
+    $detail = if ($m) { " ; disponible $([math]::Round($m.AvailableBytes / 1GB, 1)) Go ; engagée $([math]::Round($m.CommittedBytes / 1GB, 1)) / $([math]::Round($m.CommitLimit / 1GB, 1)) Go" } else { "" }
+    $wsl = [math]::Round((@(Get-Process -Name vmmem, vmmemWSL -ErrorAction SilentlyContinue) | Measure-Object WorkingSet64 -Sum).Sum / 1GB, 1)
+    Log "    mémoire du poste ($when) : libre $(FreeGo) Go$detail ; WSL2 $wsl Go"
+}
 $freeGo = FreeGo
 $dockerGo = try { [math]::Round([double]((docker info --format "{{.MemTotal}}" 2>$null | Out-String).Trim()) / 1GB, 1) } catch { "?" }
 Log "    mémoire : poste $ramGo Go (libre $freeGo Go), moteur Docker $dockerGo Go"
+LogMem "avant la non-régression"
 $built = @()
 foreach ($svc in @("s3-init", "migrate", "api", "media-delivery", "media-worker", "web")) {
     docker compose --profile media build $svc 2>&1 | Out-Null
@@ -247,6 +253,7 @@ function FileTests([string]$file) { @($lines | Where-Object { $_ -match [regex]:
 function AllPassed([object[]]$set, [int]$min) { $set.Count -ge $min -and @($set | Where-Object { (StatusOf $_) -cne 'PASSED' }).Count -eq 0 }
 Result "tests_concurrence_e1_1" (AllPassed (FileTests 'test_e1_1_attach_lock.py') 11) "$((FileTests 'test_e1_1_attach_lock.py').Count) tests (dont preuve négative sur une base 0010)"
 Result "tests_sql_inscriptions_0012" (AllPassed (FileTests 'test_enrollments_learning_journey.py') 24) "$((FileTests 'test_enrollments_learning_journey.py').Count) tests"
+Result "tests_archivage_versions_independantes" (AllPassed (FileTests 'test_fictive_leftovers_archiving.py') 4) "$((FileTests 'test_fictive_leftovers_archiving.py').Count) tests (versions citées par une autre édition publiée jamais archivées)"
 Result "tests_d14_roles_postgresql" (AllPassed (FileTests 'test_postgres_roles.py') 10) "$((FileTests 'test_postgres_roles.py').Count) tests"
 Result "tests_api_inscriptions_et_parcours" (AllPassed (FileTests 'test_learning.py') 11) "$((FileTests 'test_learning.py').Count) tests"
 Result "tests_adversariaux_complementaires" (AllPassed (FileTests 'test_learning_adversarial.py') 4) "$((FileTests 'test_learning_adversarial.py').Count) tests (session, compte, PostgreSQL, Redis, secrets)"
@@ -257,7 +264,7 @@ Result "tests_r3_rustfs_reel" (AllPassed (FileTests 'test_s3_identities.py') 9) 
 $skipped = @($lines | Where-Object { (StatusOf $_) -ceq 'SKIPPED' -and $_ -notmatch 'test_mailpit' })
 Result "aucun_test_ignore_hors_mailpit" ($skipped.Count -eq 0) "$($skipped.Count) ignoré(s)"
 $bad = @($lines | Where-Object { (StatusOf $_) -cin @('FAILED', 'ERROR', 'XPASS') })
-Result "pytest_sans_echec" ($pyCode -eq 0 -and $lines.Count -ge 480 -and $bad.Count -eq 0) "code=$pyCode ; $($lines.Count) tests ; échecs=$($bad.Count)"
+Result "pytest_sans_echec" ($pyCode -eq 0 -and $lines.Count -ge 484 -and $bad.Count -eq 0) "code=$pyCode ; $($lines.Count) tests ; échecs=$($bad.Count)"
 $c = if ($codes) { ($codes -replace 'NL_CODES=', '').Trim() -split '/' } else { @() }
 Result "ruff_lint_et_format" ($c.Count -eq 5 -and $c[2] -eq "0" -and $c[3] -eq "0") "ruff=$($c[2]) format=$($c[3])"
 Result "mypy" ($c.Count -eq 5 -and $c[4] -eq "0") "mypy=$($c[4])"
@@ -365,6 +372,7 @@ Result "aucune_url_publique_ni_presignee" ([string]::IsNullOrWhiteSpace($presign
 $hard = (git grep -n -i -E 'pab-qc|CA-QC|prepose' -- apps/web/app apps/web/lib apps/web/components services/api/app/domains/learning 2>$null) -join " "
 Result "aucune_juridiction_ni_metier_code_en_dur" ([string]::IsNullOrWhiteSpace($hard)) $hard
 
+LogMem "fin des contrôles"
 Log ""; Log "================ SYNTHÈSE 2.2.4 ================"
 $fail = 0
 foreach ($k in $results.Keys) { $tag = if ($results[$k]) { "PASS" } else { "FAIL"; $fail++ }; Log ("{0,-55} {1}" -f $k, $tag) }

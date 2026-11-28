@@ -216,6 +216,9 @@ def course(
 # Versions encore « publiées » des programmes fictifs de parcours dont plus aucune édition n'est publiée
 # (archiver une édition laisse ses versions de modules et de leçons publiées, par conception de 0006) :
 # passages courants ET antérieurs, programmes reconnus à leur code « e2e-<tag>- » et à leur statut archivé.
+# Les versions sont INDÉPENDANTES des programmes (0006) : une version encore citée par une édition
+# publiée, de n'importe quel programme, n'est jamais retenue (la base refuserait d'ailleurs son
+# archivage, nl:in_use). Test : database/tests/test_fictive_leftovers_archiving.py.
 LEFTOVERS = """
 SELECT DISTINCT k, v, p.organization_id IS NOT NULL
 FROM programs p
@@ -224,10 +227,11 @@ CROSS JOIN LATERAL (
     SELECT 'module-versions', mv.id FROM program_release_modules prm
     JOIN module_versions mv ON mv.id = prm.module_version_id
     WHERE prm.release_id = r.id AND mv.status = 'published'
+      AND NOT nl_module_version_in_published_release(mv.id)
     UNION ALL
     SELECT 'lesson-versions', lv.id FROM nl_release_lessons(r.id) x
     JOIN lesson_versions lv ON lv.id = x.lesson_version_id
-    WHERE lv.status = 'published'
+    WHERE lv.status = 'published' AND NOT nl_lesson_version_in_published_release(lv.id)
 ) AS t(k, v)
 WHERE p.code ~ '^e2e-[0-9a-f]{6}-' AND p.status = 'archived'
   AND NOT EXISTS (SELECT 1 FROM program_releases o WHERE o.program_id = p.id AND o.status = 'published')

@@ -112,3 +112,8 @@ Chaque étape doit être accompagnée de tests de refus sous `nl_api`, de la sui
 - **E1-1 corrigé** (0011) : la sérialisation du rattachement avec le gel d'une version ne dépend plus de l'API.
 - La garde des inscriptions n'admet une écriture **sans acteur déclaré** que d'une session privilégiée
   (exploitation, migration) : risque R1 inchangé, aucune voie nouvelle pour l'API.
+- **Antivirus (validation 2.2.4)** : dépendance à la publication des signatures ClamAV, médias en attente
+  pendant une péremption, mémoire du poste de validation, journal Docker de clamd tronqué et limites de
+  l'audit des anciens journaux : voir [VALIDATION-PHASE2.2.4](VALIDATION-PHASE2.2.4.md) § 12 (L6 à L10) et la
+  [proposition de résilience antivirus](PROPOSITION-RESILIENCE-ANTIVIRUS.md) (non implémentée, sans
+  assouplissement).

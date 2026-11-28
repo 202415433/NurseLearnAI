@@ -285,6 +285,26 @@ Constats des passages Windows (25/11) et corrections :
 | L3 — inscriptions **publiques** gérées par la plateforme | Aucune interface d'administration (fonction contrôlée seulement) |
 | L4 — juridiction déclarée par l'apprenant | La règle d'admissibilité s'appuie sur le profil déclaratif |
 | L5 — croissance de `learning_events` | Aucune politique de rétention (à définir avec la résidence des données) |
+| L6 — dépendance à la publication des signatures ClamAV | Politique **inchangée** : signatures de moins de 48 h (worker) et 47 h (tests). Une pause de publication officielle (25/11 06:26 UTC → au moins 28/11, daily 28194) bloque toute validation de média et toute validation complète du projet. Proposition de résilience (sans assouplissement) : [PROPOSITION-RESILIENCE-ANTIVIRUS](PROPOSITION-RESILIENCE-ANTIVIRUS.md) |
+| L7 — nouveaux téléversements pendant une péremption | Restent en quarantaine (aucun verdict « clean » possible) ; repris quand les signatures redeviennent valides (§ proposition) — aucun média n'est servi sans verdict valide |
+| L8 — mémoire du poste Windows de validation | 15,7 Go, moteur Docker 7,6 Go, souvent < 1 Go libre : arrêts brutaux du moteur observés (25/11). Contrôle préalable `scripts/preflight-phase2.2.4.ps1` (disponible ≥ 2 Go, marge d'engagement ≥ 4 Go) ; mesures journalisées avant et pendant le passage |
+| L9 — journal Docker de clamd tronqué | Lecture complète arrêtée sur une entrée tronquée (arrêts du moteur) ; le rechargement est désormais compté dans le journal propre de clamd. Recréation ciblée autorisée le 28/11 : `scripts/recreate-clamd-2.2.4.ps1` (sauvegarde préalable, volumes conservés) — résultat consigné ci-dessous |
+| L10 — audit des anciens journaux | La partie de l'ancien journal Docker de clamd postérieure à l'entrée tronquée n'a **jamais** été lue : elle n'est pas auditée. Seuls la lecture possible, les dernières lignes et `clamd.log` sont sauvegardés et contrôlés |
 
 **Conditions avant production** : D9, D10, audit externe, R3 (secrets, rotation, WORM), D3-2/D3-4, sauvegardes
 de production (E3-1 à E3-3), L1, AIPD et politique de rétention de l'historique d'apprentissage.
+
+**Recréation ciblée de clamd (L9)** : *à consigner après exécution de `scripts/recreate-clamd-2.2.4.ps1`.*
+
+**7e passage (27/11, 14 h 38, `355a529`)** : pip-audit réussi (délai de 60 s suffisant) ; tous les autres échecs
+(31) découlent des signatures ClamAV périmées (daily 28194, 61,7 h puis 63,1 h) : préparations des tests ClamAV
+réels refusées (> 47 h), médias jamais validés, donc parcours et diffusion sautés en cascade. Diagnostic sur le
+poste (28/11) : FreshClam sain, téléchargement direct HTTP (`--no-dns`) : « up-to-date (28194) » — absence de
+nouvelle publication officielle, constatée aussi publiquement par d'autres projets. Aucune modification de la
+politique de fraîcheur (décision du 28/11 : attendre une nouvelle publication).
+
+**Archivage des versions indépendantes (mission 7, 28/11)** : les versions de modules et de leçons sont
+indépendantes des programmes (0006). La requête d'archivage des reliquats fictifs exclut désormais
+explicitement toute version encore citée par une édition publiée de n'importe quel programme (la base refusait
+déjà cet archivage, `nl:in_use`). Test : `database/tests/test_fictive_leftovers_archiving.py` (4 tests ; échoue
+sans l'exclusion — vérifié).
