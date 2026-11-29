@@ -30,6 +30,7 @@ espacée (Phase 3).
 | Q-S1 (principe) | permission distincte `assessment:view_results`, non attribuée automatiquement aux détenteurs de `cohort:manage` (modalités : § 3) |
 | Compétences (principe) | un quiz n'attribue jamais `verified_in_practice` |
 | Progression | quiz facultatif par défaut ; obligatoire si figé par la version de module |
+| **2e arbitrage (2026-11-29)** | Q-D3, Q-E1, Q-A2, Q-M1, Q-W1, Q-W2 approuvées ; Q-V1 sous conditions ; Q-S4 refusée ; garanties techniques de Q-R1 approuvées ; ADR 0012–0014 approuvés sous réserve (réserves intégrées) ; ADR-0015 proposé ; Q-S2 : fail-closed ; formule de réussite corrigée (ADR-0013). Détail : [DECISIONS-REMAINING](PHASE2.3-DECISIONS-REMAINING.md) |
 
 ## 2. Découpage
 

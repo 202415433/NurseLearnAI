@@ -75,7 +75,8 @@
 | M7 | Usages d'une source | `GET /references/{id}/usages` (versions de leçon citantes, dans la portée de l'utilisateur) |
 | M8 | Historique d'une source | `GET /references/{id}/history` (événements `audit_logs` filtrés) |
 
-M1, M3 et M5 sont recommandés dans 2.2.6-a ; M2, M4, M6, M7, M8 sont facultatifs (décision **Q-W1**).
+**Q-W1 approuvée (2026-11-29)** : M1, M3, M5 autorisés ; M4 seulement s'il est nécessaire à une prévisualisation
+fidèle et sécurisée après vérification des points d'accès existants ; M2, M6, M7, M8 **reportés**.
 
 ### 1.5 Champs réellement disponibles pour les sources (`medical_references`)
 
@@ -85,7 +86,8 @@ M1, M3 et M5 sont recommandés dans 2.2.6-a ; M2, M4, M6, M7, M8 sont facultatif
 `superseded`, `withdrawn`), `superseded_by`, `last_verified_at` (**date de vérification**), `verified_by`,
 `created_at`, `updated_at`. **Absents** : version de la source (édition du document), date de publication
 complète, notes de vérification, établissement propriétaire (les sources sont un catalogue global). Les ajouter
-exigerait une migration : **hors 2.2.6-a** (décision **Q-W2**) ; l'interface affiche « non renseigné » et utilise
+exigerait une migration : **hors 2.2.6-a** (**Q-W2 approuvée** : aucune migration, champs existants, limitations
+documentées) ; l'interface affiche « non renseigné » et utilise
 `superseded_by` pour les versions successives. Une URL **ne prouve jamais** la fiabilité : « vérifiée » signifie
 uniquement `verified_by` et `last_verified_at` posés par un relecteur habilité.
 
@@ -128,24 +130,30 @@ de démonstration ».
 |---|---|---|---|---|
 | Fichiers | `app/[locale]/edition/relecture/page.tsx`, `relecture/[kind]/[id]/page.tsx` (version, sources, décisions), `relecture/[kind]/[id]/comparer/page.tsx` ; `lib/edition.ts` (client), `lib/edition-actions.ts`, `lib/i18n-edition.ts` ; composants `edition/DecisionForm`, `DecisionHistory`, `DiffView`, `VersionHeader` | `app/[locale]/edition/programmes/page.tsx`, `programmes/[id]/page.tsx` (éditions), `editions/[id]/page.tsx` (composition, prérequis, contrôles, publication), `modules/[id]/versions/[vid]/page.tsx` (composition de version de module) ; composants `ReleaseComposer`, `PrerequisiteEditor`, `PublicationBlockers` | `app/[locale]/edition/sources/page.tsx`, `sources/nouvelle/page.tsx`, `sources/[id]/page.tsx` ; composants `SourceForm`, `VerificationBadge` | tests e2e, axe, `scripts/validate-phase2.2.6a.ps1`, `docs/VALIDATION-PHASE2.2.6A.md` |
 | Points d'accès réutilisés | `review-queue`, `{kind}/{id}`, `diff`, `decisions`, `submit`, `request-changes`, `approve`, `archive`, `abandon` | `programs`, `programs/{id}/releases`, `releases/{id}` (GET/PATCH/publish), `modules/{id}`, `module-versions` (POST/GET/PATCH/DELETE), `lessons/{id}` | `references` (GET/POST), `verify`, `withdraw` | tous |
-| Manques (non développés) | M1 recommandé ; M2 facultatif | M3 recommandé ; M4 facultatif | M5 recommandé ; M6, M7, M8 facultatifs | — |
+| Points d'accès ajoutés (Q-W1) | M1 | M3 ; M4 si nécessaire | M5 | — |
 | Dépendances | aucune (API 2.2.2-b) | a1 (états et décisions affichés) | aucune | a1–a3 |
-| Effort estimatif | 3 à 5 jours | 3 à 5 jours | 1 à 2 jours (+1 à 2 avec M6–M8) | 2 à 3 jours |
+| Effort estimatif | 3 à 5 jours | 3 à 5 jours | 1 à 2 jours | 2 à 3 jours |
 | Risques | contournement perçu (bouton masqué ≠ refus) ; confusion relecteur de test / relecteur qualifié | publication partielle ; incompréhension des blocages médicaux ; conflits d'ETag | source présentée comme fiable sur la seule foi d'une URL | mémoire du poste (L8) ; ClamAV (L6) |
 | Tests | E-01–E-08, E-16, E-17, E-26–E-29 | E-09–E-11, E-14, E-15, E-17, E-30–E-33 | E-12, E-13, E-34–E-36 | E-18–E-25, E-37–E-40 + passage complet |
 | GO/NO-GO | GO si aucun écran ne permet une action refusée par l'API et si l'auto-approbation est refusée de bout en bout | GO si aucune édition figée n'est modifiable et si la publication médicale reste bloquée sans bouton de contournement | GO si aucune source n'apparaît « vérifiée » sans `verified_by` et `last_verified_at` | GO fusion si 8/8 CI + passage Windows complet propre **incluant** `sauvegarde_worker_arrete_non_redemarre` |
 
-Total estimatif : 9 à 15 jours, ordre a1 → a3 → a2 → a4 (a3 est court et débloque les sources des questions).
+Total estimatif : 9 à 15 jours. **Ordre approuvé** (2026-11-29) : a1 → a3 → a2 → a4, sur `phase-2.2.6a-editorial-ui`.
 
 ## 5. Stratégie Git
+
+Préférence du porteur (2026-11-29) : **implémentations séquentielles** sur le poste Windows ; développement autorisé
+**après** fusion de la PR documentaire et vérification de `main` ; aucun push de branche fonctionnelle sans nouvelle
+autorisation ; aucune fusion automatique.
 
 | Branche | Contenu | Base | Fusion |
 |---|---|---|---|
 | `docs-phase-2.3-decisions-2.2.6a-plan` (actuelle, locale) | ce plan et les documents associés | `main` `b13d1b2` | 1re (documentaire) |
 | `phase-2.2.6a-editorial-ui` | 2.2.6-a1 à a4 : Web + éventuels M1/M3/M5 (API) | `main` après la PR documentaire | 2e |
-| `phase-2.3.1-assessment-model` | migration 0013 + tests SQL uniquement | `main` après la PR documentaire | 3e (ou 2e si 2.2.6-a prend du retard ; les deux ne se touchent pas) |
+| `phase-2.3.1-assessment-model` | migration 0013 + fonctions d'invariants + tests SQL uniquement | `main` après la PR documentaire, **une fois les conditions préalables satisfaites** (PHASE2.3.1-READINESS § 8) | après 2.2.6-a (ordre séquentiel) |
 
-Règles : un lot par branche ; les branches `phase-*` déclenchent la CI au push. Fichiers communs à risque de conflit :
+Règles : un lot par branche ; ne jamais changer de branche avec des modifications non enregistrées ; synchroniser la
+branche avec `main` avant toute PR ; ne pas présumer l'absence de conflit dans les fichiers communs de permissions
+et de tests ; les branches `phase-*` déclenchent la CI au push. Fichiers communs à risque de conflit :
 `services/api/app/domains/editorial/schemas.py` et `errors.py` (M1–M8 vs futures routes de quiz en 2.3.2),
 `docs/API-REFERENCE.md`, `apps/web/lib/edition.ts`, `database/checks/verify_head.sql`, l'inventaire D14. Pour les
 éviter : **2.3.1 ne modifie aucun fichier de `apps/web` ni de `domains/editorial`** ; 2.2.6-a **n'ajoute aucune

@@ -68,19 +68,22 @@ transmis avant la restitution autorisée.
 
 | Paramètre | Défaut | Notes |
 |---|---|---|
-| `pass_mark_pct` | **80,00** | 0 < seuil ≤ 100 |
+| `pass_mark_pct` | **80,00** | 0 < seuil ≤ 100 (0 % interdit) |
 | `feedback_mode` | `training` | `training` ou `assessment` (§ 7) |
 | `max_attempts` | **3** | 1 à 20 ; illimité non proposé en 2.3 |
 | `cooldown_seconds` | 0 | délai entre deux tentatives |
 | `time_limit_seconds` | **NULL (désactivé)** | si activé : ≥ 5 min, prolongation accessible (§ UX) |
 | `shuffle_questions`, `shuffle_options` | faux | graine figée par tentative |
-| `min_valid_questions` | 5 | § 8 (retraits) |
+| `min_valid_questions` | `min(5, nombre de questions)` | 1 ≤ valeur ≤ nombre de questions ; § 8 (retraits) |
+| `essential_objective_ids` | aucun | objectifs devant rester couverts après un retrait (Q-V1b) |
+| Nombre de questions | — | 1 à 200 par version |
 | Règles de notation | QCM tout ou rien, association proportionnelle | figées (Q-P2, Q-P3), enregistrées dans chaque tentative (`grading_rule`) |
 
 Tout est immuable dès `approved`. Une modification exige une nouvelle version de quiz, puis une nouvelle
 version de module et une nouvelle édition : **aucune** modification rétroactive.
 
-**Arrondi d'affichage (Q-P4)** : le calcul se fait en entiers exacts (DATA-MODEL § 5). L'affichage tronque à deux
+**Arrondi d'affichage (Q-P4)** : le calcul se fait en entiers exacts (formule normative et bornes :
+ADR-0013, corrigée le 2026-11-29). L'affichage tronque à deux
 décimales (vers zéro) points et pourcentage. Raison : un résultat exactement inférieur au seuil ne peut jamais
 s'afficher égal au seuil (79,996 % s'affiche 79,99 %, jamais 80,00 %), et un résultat réussi s'affiche toujours
 ≥ seuil. Les scores étant non négatifs, la troncature n'a pas d'ambiguïté de signe. Le serveur renvoie les valeurs
@@ -132,6 +135,12 @@ l'apprenant, avec un motif énuméré et un événement d'audit, la rendent **no
 L'apprenant ne peut déclencher **aucun** motif non imputable. Tout passage à `quota_imputable = false` produit
 un événement `quota_restored` (acteur, motif, référence).
 
+### 6.2 Courses concurrentes (Q-A2, approuvée)
+
+Verrou de ligne de la tentative pour toute opération, heure lue par `clock_timestamp()` après le verrou ; à
+l'échéance, l'opération en cours déclenche d'abord l'expiration (`expired` puis `graded`, réponses verrouillées,
+absentes = 0) puis est refusée ; tableau complet des courses dans ADR-0013.
+
 ## 7. Restitution des corrections (ADR-0014)
 
 Deux modes figés par version de quiz :
@@ -142,7 +151,7 @@ Deux modes figés par version de quiz :
 | Justesse question par question | après soumission définitive | **non** avant clôture |
 | Explications et corrigé | après soumission définitive de **cette** tentative | **après clôture** |
 | Clôture | — | (a) quota imputable épuisé, **ou** (b) quiz réussi (les tentatives suivantes sont alors fermées) |
-| Usage pour la complétion | **non recommandé** (le corrigé est connu dès la 1re tentative) | recommandé — décision **Q-M1** : imposer `assessment` pour tout quiz `required` |
+| Usage pour la complétion | **interdit** (Q-M1 approuvée : `training` réservé aux quiz facultatifs) | **obligatoire** pour tout quiz `required`, imposé en base |
 
 **Aucune** réponse correcte n'est transmise avant soumission. Anti-oracle : aucun point d'accès ne note des
 réponses hors d'une tentative autorisée ; l'enregistrement d'une réponse ne note pas ; en mode `assessment`, seul
@@ -156,12 +165,12 @@ jamais exportés, et c'est une raison supplémentaire pour laquelle ces quiz **n
 | Sujet | Règle déterministe |
 |---|---|
 | Nouvelles tentatives | question retirée **exclue** du formulaire ; si moins de `min_valid_questions` questions valides, la version de quiz est **bloquée** pour les nouvelles tentatives (événement) jusqu'à une nouvelle version |
-| Tentatives en cours | la question est **neutralisée** (masquée, réponse ignorée) ; si le nombre de questions valides restant < `min_valid_questions`, la tentative est **annulée** (`safety_retraction`, non imputable) |
+| Tentatives en cours | la question est **neutralisée** (masquée, réponse ignorée) ; si le nombre de questions valides restant < `min_valid_questions` **ou** si un objectif essentiel n'est plus couvert (Q-V1b), la tentative est **annulée** (`safety_retraction`, non imputable) |
 | Nouveau dénominateur | `max_units` = somme des points des questions **non neutralisées** du formulaire |
 | Seuil | même **pourcentage** appliqué au nouveau dénominateur |
 | Toutes neutralisées | tentative **annulée** (`no_valid_question`, non imputable), **jamais réussie** |
 | Tentatives déjà notées | **immuables** : note, réussite et réponses ne sont ni effacées ni recalculées ; la tentative est signalée **« non fiable pour les usages futurs »** (signal dérivé : une question de son formulaire est retirée ; événement `flagged_unreliable`) |
-| Progression | une réussite passée reste acquise (non rétroactif) |
+| Progression | une réussite passée reste acquise (non rétroactif) ; inscription terminée jamais rouverte ; quiz obligatoire devenu inutilisable : décision **Q-V2** (recommandé : exigence neutralisée pour cette édition, tracée) |
 | Compétences | les preuves issues de tentatives signalées sont **exclues** de tout calcul futur de l'indicateur théorique ; l'indicateur est recalculé pour l'avenir, l'historique de preuves reste intact |
 | Quota | neutralisation : aucune incidence ; annulation pour sécurité : non imputable |
 | Audit | `question.safety_retracted` (auteur, motif), `attempt.question_neutralized`, `attempt.voided`, `attempt.flagged_unreliable`, `quiz_version.blocked`, `competency.evidence_excluded` |
@@ -204,7 +213,7 @@ visible d'aucun gestionnaire d'établissement.
 | Attribution | par un `org_admin` (`org:manage`) de l'établissement ou un administrateur ; ligne `user_roles` avec `organization_id` obligatoire ; `audit_logs` |
 | Révocation | suppression de la ligne `user_roles` par les mêmes acteurs ; automatique si le rôle prérequis disparaît ; `audit_logs` |
 | Périmètre | inscriptions dont `organization_id` = établissement du rôle ; jamais d'autres établissements |
-| Individuel | score, réussite, n° et dates des tentatives ; **pas** les réponses détaillées en 2.3 (minimisation, décision Q-S4) |
+| Individuel | score, réussite, n° et dates des tentatives ; **jamais** les réponses détaillées en 2.3 (Q-S4 refusée le 2026-11-29) |
 | Agrégats | par version de quiz ; cellules masquées si effectif < 5 |
 | Historique | tentatives des inscriptions de l'établissement, y compris terminées, dans la limite de la politique de rétention (§ SECURITY 6) |
 | Journalisation | chaque lecture individuelle : `audit_logs` (acteur, établissement, inscription, tentatives) ; agrégats : journalisés par requête |

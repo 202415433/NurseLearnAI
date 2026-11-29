@@ -1,7 +1,8 @@
 # Phase 2.3 — Plan de tests et stratégie de validation (proposition)
 
 > **Statut : proposition** (actualisée le 2026-11-29 après arbitrages). Aucun test n'est écrit en 2.3.0. Les 44 cas
-> initiaux sont conservés ; 22 cas issus des arbitrages sont ajoutés (**66 au total**). Tous les contenus de test sont **synthétiques et
+> initiaux sont conservés ; 22 cas issus des arbitrages puis 12 cas du second arbitrage sont ajoutés
+> (**78 au total**), complétés par les tests SQL S-01 à S-25 de PHASE2.3.1-READINESS. Tous les contenus de test sont **synthétiques et
 > non médicaux** (« Quiz fictif de culture générale »), comptes `*@example.test`.
 
 ## 1. Niveaux
@@ -15,7 +16,7 @@
 | Web | Vitest + Playwright + axe | parcours, clavier, lecteurs d'écran (rôles ARIA), inspection HTML/RSC sans corrigé, FR/EN |
 | Pile | `scripts/validate-phase2.3.ps1` (futur) | intégration complète sur le poste Windows |
 
-## 2. Matrice adverse (44 cas initiaux + 22 cas issus des arbitrages)
+## 2. Matrice adverse (44 cas initiaux + 22 cas issus des arbitrages + 12 cas du second arbitrage)
 
 | Id | Cas | Attendu | Niveau |
 |---|---|---|---|
@@ -45,7 +46,7 @@
 | T-24 | Contournement des prérequis bloquants figés | 403 | API, SQL |
 | T-25 | Attribution abusive : quiz réussi → `verified_in_practice` | refus SQL ; niveau max `theory_proficient` | SQL |
 | T-26 | PostgreSQL indisponible pendant la soumission | 503, aucun état partiel | API, pile |
-| T-27 | Redis indisponible pendant la soumission | comportement selon Q-S2 (proposé : soumission fonctionnelle, limitation dégradée et journalisée) | API, pile |
+| T-27 | Redis indisponible pendant la soumission | **fail-closed** : 503, aucune réponse enregistrée perdue (Q-S2 en attente) | API, pile |
 | T-28 | Fuite de secret (journaux, réponses, dépôt) | analyse de secrets CI ; journaux sans corps | CI |
 | T-29 | Injection SQL dans `response` et filtres | requêtes paramétrées, 422 | API |
 | T-30 | Injection de contenu (HTML/script) dans énoncés et options | rendu texte, aucun script exécuté | Web |
@@ -85,6 +86,18 @@
 | T-64 | Gel juridique actif | pseudonymisation et anonymisation refusées | SQL |
 | T-65 | Arithmétique : association 1/3, 2/7 ; affichage par troncature (79,996 % ⇒ 79,99 %, échec) ; QCM : ensemble identique exigé ; association avec doublons ou élément invalide ⇒ 422 | conforme ; jamais au-delà du barème | SQL, API |
 | T-66 | Inscription terminée puis nouvelle version de quiz publiée dans une nouvelle édition | inscription **non** rouverte ; complétion inchangée | SQL |
+| T-67 | Propriété : pour 10⁵ cas aléatoires (`n` 1–8, `p`, `k`, `s`), décision entière = décision rationnelle exacte | 0 écart | SQL |
+| T-68 | Propriété : décision cohérente avec l'affichage tronqué (échec affiché < seuil, réussite ≥ seuil) | 0 écart | SQL |
+| T-69 | Limites : `p` = 1 et 999 999 ; `n` = 1 à 8 ; `k` = 0 et `n` ; 1 et 200 questions | exact, sans dépassement | SQL |
+| T-70 | Seuils `s` = 1, 8 000, 10 000 ; égalité exacte ; ±1 unité | réussite à l'égalité, échec à −1 | SQL |
+| T-71 | `max_units = 0` ; seuil 0 % ; 201 questions | annulation / refus de contrainte | SQL |
+| T-72 | Multiplications en `integer` | refusées par conception (casts `bigint` vérifiés) | SQL |
+| T-73 | Course : enregistrement d'une réponse au moment de l'échéance | réponse refusée, tentative `expired` puis `graded` | SQL |
+| T-74 | Course : soumission contre expiration par balayage | un seul résultat, journal cohérent | SQL |
+| T-75 | Quiz `required` en mode `training` (insertion ou mise à jour) | refusé en base (Q-M1) | SQL |
+| T-76 | `min_valid_questions` > nombre de questions ; quiz de 3 questions par défaut | refusé / défaut 3 | SQL |
+| T-77 | Retrait faisant perdre la couverture d'un objectif essentiel | tentative annulée non imputable | SQL |
+| T-78 | Panne Redis simulée pendant création, enregistrement, soumission | 503 (fail-closed) ; réponses déjà enregistrées intactes | API |
 
 ## 3. Script de validation futur `scripts/validate-phase2.3.ps1` (non écrit)
 

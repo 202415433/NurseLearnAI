@@ -12,14 +12,16 @@ l'assistant) construite exactement comme le job CI « Alembic réel » : `alembi
 `database/seeds/0001_reference_data.sql`. Aucune base du poste Windows n'a été lue ni modifiée.
 
 Limite : les données de la base de **développement Windows** n'ont pas été lues (l'outil de commande du poste
-n'atteint pas Docker). Requête **en lecture seule** à exécuter avant d'écrire 0013 (elle doit renvoyer 0 partout) :
+n'atteint pas Docker). Vérification **en lecture seule** des **douze** tables (condition 5 de 2.3.1), à exécuter
+dans PowerShell depuis `C:\NurseLearnAI-git`, pile démarrée ; elle utilise les variables du conteneur et
+n'affiche aucun secret :
 
-```sql
-SELECT 'questions', count(*) FROM questions UNION ALL SELECT 'answers', count(*) FROM answers
-UNION ALL SELECT 'quizzes', count(*) FROM quizzes UNION ALL SELECT 'quiz_questions', count(*) FROM quiz_questions
-UNION ALL SELECT 'exam_attempts', count(*) FROM exam_attempts UNION ALL SELECT 'attempt_responses', count(*) FROM attempt_responses
-UNION ALL SELECT 'competency_assessments', count(*) FROM competency_assessments;
+```powershell
+docker compose exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -X -At -F " " -c "SELECT t, n FROM (SELECT ''questions'' t, count(*) n FROM questions UNION ALL SELECT ''answers'', count(*) FROM answers UNION ALL SELECT ''question_references'', count(*) FROM question_references UNION ALL SELECT ''quizzes'', count(*) FROM quizzes UNION ALL SELECT ''quiz_questions'', count(*) FROM quiz_questions UNION ALL SELECT ''exam_attempts'', count(*) FROM exam_attempts UNION ALL SELECT ''attempt_responses'', count(*) FROM attempt_responses UNION ALL SELECT ''competencies'', count(*) FROM competencies UNION ALL SELECT ''competency_scopes'', count(*) FROM competency_scopes UNION ALL SELECT ''learning_objectives'', count(*) FROM learning_objectives UNION ALL SELECT ''objective_competencies'', count(*) FROM objective_competencies UNION ALL SELECT ''competency_assessments'', count(*) FROM competency_assessments) x; SELECT ''alembic'', version_num FROM alembic_version;"'
 ```
+
+Résultat attendu : `0` pour chacune des douze tables et `alembic 0012_enrollment_learning_journey`. **Une seule
+ligne ⇒ arrêt de 2.3.1** et présentation d'une stratégie de conservation (Q-D3) ; aucune suppression.
 
 ## 2. Résultats de l'audit
 
@@ -59,7 +61,10 @@ UNION ALL SELECT 'competency_assessments', count(*) FROM competency_assessments;
 | Rôle `results_viewer` | ligne de la table `roles` (donnée de référence) | pas de table ; **2.3.5** |
 | Politique de rétention par juridiction | — | **hors 0013** ; avant production (Q-R1) |
 
-Conclusion : les **4 tables** suffisent pour 0013 et les sous-lots 2.3.1 à 2.3.4. Deux tables supplémentaires
+Conclusion : les **4 tables** suffisent pour 0013 et les sous-lots 2.3.1 à 2.3.4 (79 → **83** tables), **à
+l'exception** de la couverture des objectifs essentiels exigée par Q-V1 (approuvée sous conditions le 2026-11-29),
+qui demande un lien figé question → objectif : décision **Q-V1b** (recommandé : table `question_objectives` dans
+0013, **84** tables ; **périmètre modifié, approbation requise**). Deux tables supplémentaires
 seraient nécessaires en 2.3.5 si Q-C1 et Q-C2 sont approuvées ; elles iront dans une migration ultérieure pour
 garder 0013 ciblée.
 
@@ -124,9 +129,42 @@ retrouve un accès global :
 `nl_actor()` lit `nl.actor_id`, que l'API positionne. Une API compromise peut déclarer l'identité d'un éditeur et
 lire des corrigés par la fonction éditoriale, ou soumettre la tentative d'un autre apprenant (dans les limites des
 gardes : tentative en cours, accès valide, quota). Les options A et B ne corrigent pas ce point. Piste à étudier
-(**Q-S5**, avant production) : faire **prouver** l'acteur à la base, par exemple en transmettant le jeton de session
+(**Q-S5**, futur lot de sécurité ; aucune mise en production avant traitement) : faire **prouver** l'acteur à la base, par exemple en transmettant le jeton de session
 brut, que la fonction hache et compare à `sessions` (l'API ne possède le jeton brut que des utilisateurs qui lui
-envoient une requête). **R2 et A13 restent ouverts** tant que ce point n'est pas traité.
+envoient une requête). **R2 et A13 restent ouverts** tant que ce point n'est pas traité ; la restriction du SELECT **n'est pas** une
+protection complète contre une API compromise capable d'usurper un acteur éditorial.
+
+### 4.5 Q-S3 — Propriétaire dédié `nl_assessment_owner` (étude avancée à 2.3.1)
+
+Proposition : rôle `nl_assessment_owner` **NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION
+NOBYPASSRLS**, créé par la migration (même schéma de création idempotente que `nl_media_scanner` en 0008), membre
+d'**aucun** rôle et dont **aucun** rôle n'est membre ; propriétaire des **seules** fonctions sensibles
+d'évaluation (tentatives, notation, expiration, neutralisation, restitution, lecture/écriture éditoriale du
+corrigé). Les **tables restent la propriété de `nl_owner`** : le nouveau rôle n'en est pas propriétaire, donc les
+déclencheurs et contraintes s'appliquent aussi à ses fonctions et il ne peut ni modifier ni désactiver une table.
+
+| Objet | `nl_assessment_owner` | `nl_api` | `nl_owner` |
+|---|---|---|---|
+| `answers` | SELECT, INSERT, UPDATE (colonnes de brouillon) | SELECT (id, question_id, position, text_i18n) | propriétaire |
+| `questions` | SELECT, INSERT, UPDATE (colonnes de brouillon et de statut) | SELECT colonnes non sensibles | propriétaire |
+| `quiz_versions`, `quiz_questions`, `module_version_quizzes` | SELECT, INSERT, UPDATE (brouillon) | SELECT | propriétaire |
+| `question_safety_retractions` | SELECT, INSERT | SELECT | propriétaire |
+| `exam_attempts` | SELECT, INSERT, UPDATE (colonnes d'état, de score, de clôture) | SELECT | propriétaire |
+| `attempt_responses` | SELECT, INSERT, UPDATE | SELECT (`response` de l'apprenant via l'API seulement) | propriétaire |
+| `attempt_status_events` | SELECT, INSERT | SELECT | propriétaire |
+| `enrollments`, `program_release_*`, `module_version_*`, `lesson_versions`, `learning_objectives` | SELECT | SELECT (inchangé) | propriétaire |
+| `audit_logs` | INSERT | INSERT (inchangé) | propriétaire |
+| `nl_learning_access`, `nl_user_has_permission`, `nl_actor` | EXECUTE | EXECUTE (inchangé) | propriétaire |
+| Fonctions sensibles d'évaluation | **propriétaire** | EXECUTE sur les seules fonctions d'entrée (pas la notation interne) | — |
+| TEMP, CREATE sur `public`, LOGIN | refusés | refusés | refusés (NOLOGIN) |
+
+Comparaison avec `nl_owner` comme propriétaire : un défaut dans une fonction SECURITY DEFINER possédée par
+`nl_owner` s'exécute avec **tous** les droits (y compris `ALTER TABLE`, désactivation de déclencheurs) ; avec
+`nl_assessment_owner`, il est borné aux droits ci-dessus. Coût : un rôle de plus à créer (rôles de cluster, création
+idempotente), inventaire D14 et `test_postgres_roles.py` étendus, downgrade qui supprime le rôle seulement s'il ne
+possède plus rien. **Recommandation : adopter.** Cette évolution **ajoute un rôle au modèle D14 et modifie le plan
+0013** : selon votre consigne, elle est **soumise à votre approbation avant implémentation** (condition 10).
+Elle ne change rien à R2/A13 : la confiance dans `nl.actor_id` demeure (§ 4.4).
 
 ## 5. Plan de la migration 0013 (non écrite)
 
@@ -135,18 +173,18 @@ Fichiers prévus : `database/schema/0013_assessment_versioning.sql`, `…_down.s
 
 | Étape | Contenu | Principe |
 |---|---|---|
-| 0 | Garde d'entrée : `RAISE EXCEPTION` si une table d'évaluation Phase 1 contient une ligne | préservation des données : la migration ne convertit rien et refuse de s'appliquer sur des données inattendues |
+| 0 | Garde d'entrée : `RAISE EXCEPTION` si l'une des **douze** tables d'évaluation et de compétences contient une ligne | préservation des données : la migration ne convertit rien et refuse de s'appliquer sur des données inattendues |
 | 1 | Cascades → RESTRICT : `exam_attempts.user_id`, `exam_attempts.quiz_id`, `attempt_responses.attempt_id`, `answers.question_id`, `question_references.question_id`, `quiz_questions.quiz_id`, `quizzes.module_id/lesson_id`, `questions.organization_id`, `competency_assessments.user_id/competency_id` | suppression des cascades destructives (nouvelles contraintes nommées ; anciennes supprimées dans la même transaction) |
 | 2 | `questions` : `lineage_id`, `derived_from_id`, `jurisdiction_id`, `content_sha256`, `submitted_at`, `published_at`, `archived_at`, `next_review_due`, `media_asset_id`, `competency_framework_version` ; statuts à 5 états (Q-E1) ; `UNIQUE (lineage_id, version_no)` ; index partiel « un seul brouillon par lignée » ; `ix_questions_bank` recréé | versionnement |
-| 3 | `quiz_versions` (politique figée, statut, auteur, relecteur, empreinte, `UNIQUE (quiz_id, version_no)`, `UNIQUE (id, quiz_id)`) ; garde rendant inertes `quizzes.pass_mark_pct`, `shuffle`, `status` | versionnement |
+| 3 | `quiz_versions` (politique figée, statut, auteur, relecteur, empreinte, `UNIQUE (quiz_id, version_no)`, `UNIQUE (id, quiz_id)`, seuil 1–10 000 centièmes, `min_valid_questions` ≤ nombre de questions, 1 à 200 questions, `essential_objective_ids`) ; garde rendant inertes `quizzes.pass_mark_pct`, `shuffle`, `status` | versionnement |
 | 4 | `quiz_questions` : `quiz_version_id` + clé composite vers `quiz_versions (id, quiz_id)` ; PK → `(quiz_version_id, question_id)` | versionnement |
-| 5 | `module_version_quizzes` ; si Q-M1 : contrainte « `required` ⇒ mode `assessment` » | rattachement aux éditions |
+| 5 | `module_version_quizzes` ; **Q-M1 (approuvée)** : déclencheur « `required` ⇒ version en mode `assessment` », mode immuable dès l'approbation ; si Q-V1b (a) : `question_objectives` et garde d'immutabilité des objectifs cités | rattachement aux éditions |
 | 6 | Gardes d'immutabilité : version de question/quiz `approved`/`published` ⇒ aucune modification de la question, des options, des points, de la politique ; archivage refusé si citée par une édition publiée (`nl:in_use`, comme 0006) | protection des éditions |
 | 7 | Validation d'édition étendue : versions de quiz approuvées, questions approuvées, sources actives et vérifiées si programme médical, **juridiction** des questions = juridiction du métier du programme ou NULL (même règle que 0006 pour les leçons), établissement cohérent | isolation juridictionnelle et d'établissement |
 | 8 | `exam_attempts` : `enrollment_id` (+ clé composite `(enrollment_id, user_id)` vers `enrollments`, comme `student_progress`), `release_id`, `quiz_version_id`, `attempt_no`, `client_request_id`, `submit_request_id`, `grading_rule`, `voided_reason`, `quota_imputable`, `score_units` ; `UNIQUE (user_id, client_request_id)` ; **index unique partiel** `(enrollment_id, quiz_version_id) WHERE status = 'in_progress'` ; contrainte `form_snapshot` sans clés de corrigé | protection des résultats historiques |
 | 9 | `attempt_status_events` (ajout seul : déclencheur refusant UPDATE/DELETE) ; garde de transitions de `exam_attempts` (graphe ARCHITECTURE § 6, Q-A2) ; tentative close immuable ; réponses gelées hors `in_progress` | contrôle des transitions |
 | 10 | `question_safety_retractions` (ajout seul) | retrait de sécurité |
-| 11 | Fonctions SECURITY DEFINER : création/reprise de tentative, enregistrement de réponse, soumission (`SELECT … FOR UPDATE` sur la tentative, idempotence par `submit_request_id`), notation interne (non exécutable par `nl_api`), expiration, neutralisation, restitution, lecture/écriture éditoriale du corrigé | verrouillage concurrent, moteur (en 2.3.2 pour la logique complète, si vous le décidez) |
+| 11 | Fonctions SECURITY DEFINER (propriétaire : `nl_assessment_owner` si Q-S3 approuvée, sinon `nl_owner`) : création/reprise de tentative, enregistrement de réponse, soumission (`SELECT … FOR UPDATE` sur la tentative, idempotence par `submit_request_id`), notation interne (non exécutable par `nl_api`), expiration, neutralisation, restitution, lecture/écriture éditoriale du corrigé | verrouillage concurrent, moteur (en 2.3.2 pour la logique complète, si vous le décidez) |
 | 12 | Privilèges : révocation de table + privilèges de colonne (§ 4.2) ; `EXECUTE` ciblés ; aucun élargissement | moindre privilège |
 | 13 | `verify_head.sql` et inventaire D14 mis à jour | contrôle CI |
 
@@ -199,8 +237,26 @@ dans un **passage Windows complet**. Il sera exécuté dans le **prochain passag
 `scripts/preflight-phase2.2.4.ps1` (mémoire) sans contournement ; aucun passage lourd en parallèle. **E3-3 reste
 ouvert.**
 
-## 8. GO/NO-GO pour 2.3.1
+## 8. Conditions préalables (mission 23 du 2026-11-29)
 
-**NO-GO** tant que : ADR-0012, 0013, 0014 non approuvés ; Q-D3, Q-E1, Q-A2, Q-V1, Q-M1 non tranchées ; requête
-du § 1 non exécutée sur la base de développement (résultat 0 attendu). Recommandé ensuite : **GO** pour une
-branche `phase-2.3.1-assessment-model` limitée à 0013 et à ses tests SQL.
+| # | Condition | État au 2026-11-29 |
+|---|---|---|
+| 1 | PR documentaire intégrée | en attente de votre fusion |
+| 2 | CI 8/8 sur `main` après fusion | à vérifier |
+| 3 | ADR 0012 à 0014 actualisés et approuvés | actualisés ; « approuvés sous réserve », confirmation de l'intégration attendue |
+| 4 | Formule de notation corrigée | **fait** (ADR-0013) |
+| 5 | Douze tables vérifiées sur la base Windows réelle | **non fait** : commande au § 1 |
+| 6 | Zéro ligne confirmé | dépend de 5 |
+| 7 | Sauvegarde préalable vérifiée | à faire avant la migration (`scripts/backup-restore-media.ps1`, vérification de restauration) |
+| 8 | Migration 0012 confirmée | base d'audit : `0012_enrollment_learning_journey` ; base Windows : dépend de 5 |
+| 9 | Audit des permissions | **fait** sur base jetable (§ 2) ; à confirmer sur Windows au passage complet |
+| 10 | Propriétaire SQL choisi | **en attente** (Q-S3, § 4.5) |
+| — | Q-V1b (lien question → objectif) | **en attente** : conditionne le périmètre de 0013 |
+
+Si une condition échoue, le lot 2.3.1 s'arrête.
+
+## 9. GO/NO-GO pour 2.3.1
+
+**NO-GO** tant que les conditions du § 8 ne sont pas toutes satisfaites (notamment 1, 5–7, 10 et Q-V1b). Ensuite :
+**GO** pour `phase-2.3.1-assessment-model`, limitée à 0013, ses fonctions d'invariants et ses tests SQL (aucun
+frontend, aucun point d'accès de tentative, aucun moteur complet de 2.3.2).

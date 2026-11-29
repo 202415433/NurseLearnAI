@@ -1,7 +1,7 @@
 # Phase 2.3 — Décisions d'architecture restantes
 
-> **Statut : présentation pour arbitrage, 2026-11-29.** Aucune des décisions ci-dessous n'est considérée comme
-> approuvée, sauf mention « tranchée » avec la date et la source de l'arbitrage. Ce document **remplace** la
+> **Statut : arbitrages du porteur du 2026-11-29 (2e arbitrage) intégrés.** Chaque décision porte son statut exact ;
+> une décision « en attente » n'est pas approuvée. Ce document **remplace** la
 > section 3 de [PHASE2.3-PLAN](PHASE2.3-PLAN.md) (qui y renvoie désormais). Base : `main` `b13d1b2`.
 >
 > Les « intitulés exacts » sont cités **mot pour mot** depuis leur première présentation (commit `be99f2f`, ou
@@ -39,7 +39,10 @@
     cohérentes (contrainte d'unicité, verrou de lignée) ; confusion possible avec l'ancien sens « banque modifiable »
     dans la documentation Phase 1 (à annoter).
 
-**Statut : en attente.**
+**Statut : APPROUVÉE (2026-11-29).** Précisions du porteur : chaque version porte filiation, numéro, juridiction,
+traductions, options propres, empreinte, protection après publication ; vérification préalable des douze tables
+sur la base Windows réelle ; **si une seule ligne existe, la migration s'arrête** et une stratégie de conservation
+est présentée ; aucune suppression automatique.
 
 ### 1.2 Q-E1
 
@@ -69,7 +72,8 @@
     sont plus acceptés ; T-32.
 12. **Risques résiduels** : décalage temporaire avec la documentation Phase 1 qui cite `in_review`/`retired`.
 
-**Statut : en attente.**
+**Statut : APPROUVÉE (2026-11-29).** Aucune migration historique modifiée ; aucune auto-approbation ; aucun archivage
+d'une version référencée par une édition publiée.
 
 ### 1.3 Q-A2
 
@@ -97,7 +101,10 @@
 12. **Risques résiduels** : une indisponibilité du serveur juste avant l'échéance peut priver d'enregistrement ;
     couverte par l'annulation non imputable pour incident technique confirmé.
 
-**Statut : en attente.**
+**Statut : APPROUVÉE (2026-11-29).** À l'expiration : réponses verrouillées ; réponses enregistrées avant l'échéance
+notées ; absentes = 0 ; réponses tardives refusées ; quota consommé ; journal `expired` puis `graded` ; idempotence ;
+horloge serveur faisant autorité ; courses traitées (PHASE2.3-ARCHITECTURE § 6.2) ; panne technique confirmée
+traitée séparément (annulation non imputable).
 
 ### 1.4 Q-V1
 
@@ -125,21 +132,63 @@
 11. **Critères d'acceptation** : T-18, T-41, T-57, T-58 ; une tentative sans question valide n'est jamais réussie.
 12. **Risques résiduels** : choix de `min_valid_questions` (5 par défaut) arbitraire, à revoir avec l'usage.
 
-**Statut : en attente.**
+**Statut : APPROUVÉE SOUS CONDITIONS (2026-11-29).** Conditions : points exclus du numérateur et du dénominateur ;
+minimum de questions valides ; **couverture des objectifs essentiels** ; annulation sans consommation définitive
+du quota si les conditions ne sont plus remplies ; jamais de réussite avec un dénominateur nul ;
+`min_valid_questions` = 5 par défaut, configurable, figé, compatible avec les quiz courts ; historique immuable ;
+signal de non-fiabilité bloquant les usages futurs. Mise en œuvre et deux sous-décisions nouvelles (**Q-V1b**,
+**Q-V2**) : § 1.5.
+
+### 1.5 Mise en œuvre de Q-V1 et sous-décisions
+
+| Règle | Détail |
+|---|---|
+| `min_valid_questions` | défaut `min(5, nombre de questions de la version)` à la création ; 1 ≤ valeur ≤ nombre de questions, vérifié à l'approbation ; figé. Un quiz de 3 questions a donc un minimum de 3 par défaut (l'auteur peut l'abaisser explicitement) |
+| Objectifs essentiels | chaque version de quiz déclare ses objectifs essentiels (éventuellement aucun) ; après neutralisation, chaque objectif essentiel doit rester couvert par au moins une question valide |
+| Échec d'une condition | tentative `voided`, motif `safety_retraction`, `quota_imputable = false`, événement ; version de quiz bloquée pour les nouvelles tentatives |
+| Dénominateur nul | annulation (`no_valid_question`), jamais de réussite |
+
+**Q-V1b — Lien figé question → objectif (nouvelle, en attente).** La couverture des objectifs exige un lien entre
+versions de question et objectifs, prévu jusqu'ici pour 2.3.5 (Q-C2). Options : (a) table `question_objectives`
+(version de question, objectif) dans 0013 et colonne `quiz_versions.essential_objective_ids` validée par
+déclencheur — **84 tables** au lieu de 83 ; (b) colonnes tableau `objective_ids uuid[]` sur `questions` — sans clé
+étrangère, intégrité par déclencheur, 83 tables ; (c) reporter la couverture des objectifs à 2.3.5 et n'appliquer
+en 2.3.1 que le minimum de questions. **Recommandation : (a)**, car la même table sert à Q-C2 (évite une migration
+ultérieure) et garde des clés étrangères ; les objectifs cités par une question publiée deviennent immuables
+(garde sur `learning_objectives`, table existante). **Modifie le périmètre de 0013 : votre approbation est requise.**
+
+**Q-V2 — Progression quand un quiz obligatoire devient inutilisable (nouvelle, en attente).** Si la version d'un
+quiz `required` est bloquée par un retrait, les inscriptions actives de cette édition ne peuvent plus le réussir.
+Options : (a) l'exigence reste bloquante : le module ne peut pas être terminé tant qu'une nouvelle édition n'est
+pas publiée et que l'établissement n'a pas réinscrit les apprenants (aucune migration automatique) ; (b) l'exigence
+de **ce** quiz est neutralisée pour cette édition (événement d'audit, mention « exigence neutralisée pour raison
+de sécurité » sur la complétion) ; les autres exigences restent. **Recommandation : (b)**, règle déterministe fixée
+avant toute publication, donc non rétroactive ; prérequis : un module terminé ainsi déverrouille ses dépendants
+normalement. Dans tous les cas : **aucune inscription terminée n'est rouverte**, une réussite passée reste
+acquise, une tentative signalée « non fiable » ne compte plus pour les compétences.
+
+### 1.6 Q-M1
+
+**Intitulé exact** (`3a2fadb`) : « Imposer le mode `assessment` à tout quiz `required` ».
+**Statut : APPROUVÉE (2026-11-29).** Le mode `training` est réservé aux quiz facultatifs ; règle imposée **en base**
+(déclencheur sur `module_version_quizzes` : `required = true` ⇒ version de quiz en `assessment` ; le mode d'une
+version approuvée est immuable).
 
 ## 2. Autres décisions
 
 | Id | Intitulé exact (`be99f2f` ; † = première présentation dans `3a2fadb`, PHASE2.3-PLAN § 3) | Recommandation | Statut |
 |---|---|---|---|
-| Q-S1 | « Nouvelle permission `assessment:view_results` » | rôle applicatif dédié `results_viewer`, attribué individuellement (ARCHITECTURE § 9.1) | **principe tranché** le 2026-11-29 ; modalités en attente |
-| Q-S2 | « Soumission si Redis indisponible » | soumission possible, limitation dégradée et journalisée | en attente |
-| Q-R1 | « Rétention des tentatives et réponses » | voir § 3 ; la proposition « durée de l'inscription + 3 ans » est **retirée** | en attente (validation juridique) |
-| Q-M1 † | « Imposer le mode `assessment` à tout quiz `required` » | oui | en attente |
-| Q-S3 † | « Propriétaire dédié aux droits minimaux pour les fonctions de notation (option 2) » | plus tard ; 2.3.1 avec l'option A (fonctions contrôlées) | en attente |
-| Q-S4 † | « Réponses détaillées visibles par `results_viewer` » | non en 2.3 (minimisation) | en attente |
-| Q-C1 † | « Table `competency_evidence` en ajout seul » | oui, dans une migration de 2.3.5 (pas dans 0013) | en attente |
-| Q-C2 † | « Conditions minimales de `theory_proficient` (ARCHITECTURE § 11) » | oui ; exige un lien figé question → objectif (READINESS § 3) | en attente |
-| Q-S5 ‡ | Nouveau (audit du 2026-11-29) : prouver l'identité de l'acteur auprès de la base au lieu de la déclarer (`nl.actor_id`) | étude avant production ; condition de clôture de R2/A13 | en attente |
+| Q-S1 | « Nouvelle permission `assessment:view_results` » | rôle applicatif dédié `results_viewer`, attribué individuellement (ARCHITECTURE § 9.1) | **principe confirmé** (2026-11-29, 2e arbitrage) : distincte de `cohort:manage`, aucun accès nominatif automatique ; attribution, révocation, périmètre, audit **à approuver avant 2.3.5** |
+| Q-S2 | « Soumission si Redis indisponible » | ~~limitation dégradée~~ : **non validée** ; défaut **fail-closed** ; stratégie de secours à démontrer (§ 2.2) | en attente — fail-closed par défaut |
+| Q-R1 | « Rétention des tentatives et réponses » | voir § 3 ; la proposition « durée de l'inscription + 3 ans » est **retirée** | **garanties techniques approuvées** (2026-11-29) ; durées légales par juridiction en attente (validation juridique) |
+| Q-M1 † | « Imposer le mode `assessment` à tout quiz `required` » | oui | **APPROUVÉE** (2026-11-29), imposée en base |
+| Q-S3 † | « Propriétaire dédié aux droits minimaux pour les fonctions de notation (option 2) » | étude avancée à 2.3.1 à votre demande : **adopter `nl_assessment_owner`** (PHASE2.3.1-READINESS § 4.5) | en attente — **modifie D14 et 0013 : approbation requise avant implémentation** |
+| Q-S4 † | « Réponses détaillées visibles par `results_viewer` » | non en 2.3 (minimisation) | **REFUSÉE pour 2.3** (2026-11-29) : aucune réponse détaillée individuelle |
+| Q-C1 † | « Table `competency_evidence` en ajout seul » | oui, dans une migration de 2.3.5 (pas dans 0013) | orientation retenue (2026-11-29) ; modalités définitives avant 2.3.5 |
+| Q-C2 † | « Conditions minimales de `theory_proficient` (ARCHITECTURE § 11) » | oui ; lien figé question → objectif (Q-V1b) | orientation retenue (≥ 3 questions distinctes, mode `assessment`, couverture, preuves non invalidées) ; modalités définitives avant 2.3.5 |
+| Q-S5 ‡ | Nouveau (audit du 2026-11-29) : prouver l'identité de l'acteur auprès de la base au lieu de la déclarer (`nl.actor_id`) | futur lot de sécurité ; condition de clôture de R2/A13 | **conservée comme futur lot** (2026-11-29) ; R2 et A13 ouverts ; aucune mise en production avant traitement |
+| Q-W1 | Points d'accès de 2.2.6-a | M1, M3, M5 ; M4 seulement si nécessaire ; M2, M6, M7, M8 reportés | **APPROUVÉE** (2026-11-29) |
+| Q-W2 | Champs supplémentaires des sources | aucun ; champs existants, limitations documentées | **APPROUVÉE** (2026-11-29) : aucune migration dans 2.2.6-a |
 
 ‡ Nouvelle décision issue de l'audit de cette mission (PHASE2.3.1-READINESS § 4.4).
 
@@ -147,13 +196,15 @@
 
 | Décision | 2.3.1 | 2.3.2 | 2.3.3 | 2.3.4 | 2.3.5 | 2.3.6 | Production seulement |
 |---|---|---|---|---|---|---|---|
-| Q-D3 | **oui** | oui | oui | | | | |
+| Q-D3 (approuvée) | **oui** | oui | oui | | | | |
 | Q-E1 | **oui** | | oui | | | | |
 | Q-A2 | **oui** (garde de transition) | oui | | | | | |
-| Q-V1 | **oui** (table et fonction) | oui | oui (écran de retrait) | | | | |
+| Q-V1 (approuvée sous conditions) | **oui** (table et fonction) | oui | oui (écran de retrait) | | | | |
+| Q-V1b | **oui** (périmètre de 0013) | | | | oui (Q-C2) | | |
+| Q-V2 | **oui** (règle de complétion figée) | | | | oui | | |
 | Q-M1 | **oui** (contrainte de rattachement) | | oui | | | | |
-| Q-S3 | non (option A d'abord) | | | | | | **oui** (à revoir avant production) |
-| Q-S2 | | **oui** | | | | oui | |
+| Q-S3 | **oui** (choix du propriétaire, condition 10 de la mission 23) | | | | | | |
+| Q-S2 | | **oui** (fail-closed tant que non tranchée) | | | | oui | |
 | Q-S1 (modalités) | | | | | **oui** | | |
 | Q-S4 | | | | | **oui** | | |
 | Q-C1 | | | | | **oui** | | |
@@ -163,18 +214,42 @@
 | ADR-0012, 0013, 0014 | **oui** | oui | oui | oui | oui | oui | |
 | ADR-0015 | | | | | **oui** | | |
 
+### 2.2 Q-S2 — Panne Redis : fail-closed par défaut, secours à démontrer
+
+Comportement par défaut (inchangé, aucune modification globale de la politique Redis) : les opérations protégées par
+la limitation de débit (création de tentative, soumission, enregistrement de réponse) répondent **503** si Redis est
+indisponible. Les réponses déjà enregistrées restent dans PostgreSQL et ne sont jamais perdues.
+
+Stratégie de secours proposée, **non activée** tant qu'elle n'est pas démontrée par des tests :
+
+| Exigence | Démonstration attendue |
+|---|---|
+| Limitation de débit effective | bornes **en base**, indépendantes de Redis : quota de tentatives, une seule tentative en cours, plafond d'enregistrements par tentative (compteur sous verrou de ligne) |
+| Idempotence | `client_request_id` / `submit_request_id` uniques en base |
+| Intégrité des réponses | écriture transactionnelle sous verrou de la tentative |
+| Absence de contournement | tests de rafale pendant une panne simulée de Redis |
+| Équité des tentatives interrompues | panne confirmée chevauchant l'échéance ⇒ annulation non imputable (`technical_incident`) sur décision tracée |
+| Protection des réponses enregistrées | aucune opération de reprise ne réécrit une réponse |
+
+Statut : **en attente** ; fail-closed jusqu'à approbation explicite.
+
 ## 3. Q-R1 — Intégrité technique ≠ obligations légales de conservation
 
 | | Garanties techniques d'intégrité (2.3.1) | Obligations légales de conservation (avant production) |
 |---|---|---|
 | Objet | empêcher la perte ou l'altération accidentelle de l'historique | durée pendant laquelle les données nominatives doivent ou peuvent être conservées |
 | Mesures | `ON DELETE RESTRICT` sur tentatives, réponses, compétences ; immutabilité des tentatives closes ; journaux en ajout seul ; aucune cascade depuis `users`, `quizzes`, `modules`, `organizations` | durées **par juridiction** (et établissement si la loi le prévoit), pseudonymisation puis anonymisation lorsque juridiquement appropriée, gel juridique |
-| Décideur | technique (proposé dans 0013) | juriste / responsable du traitement, AIPD (R1) |
+| Décideur | technique — **approuvé le 2026-11-29** (cascades remplacées, historique protégé, conservation des résultats, traçabilité) | juriste / responsable du traitement, AIPD (R1) |
 | Durée | aucune (ne crée aucune durée) | **aucune durée universelle** ; aucune conservation indéfinie présentée comme une exigence |
 | Bloque | 2.3.1 (seulement la partie RESTRICT, déjà recommandée) | la production uniquement |
 
 ## 4. Approuvé le 2026-11-29 (rappel, non rediscuté)
 
+**Second arbitrage** : Q-D3, Q-E1, Q-A2, Q-M1, Q-W1, Q-W2 approuvées ; Q-V1 approuvée sous conditions ; Q-S4
+refusée pour 2.3 ; garanties techniques de Q-R1 approuvées ; ADR-0012, 0013, 0014 approuvés **sous réserve**
+d'intégration (voir chaque ADR) ; ADR-0015 reste proposé.
+
+**Premier arbitrage** : 
 QCU, QCM, Vrai/Faux, Association ; réponse courte reportée ; seuil 80 % par défaut ; QCM tout ou rien ; association
 proportionnelle ; calcul exact ; affichage tronqué à deux décimales ; trois tentatives par défaut ; tentative
 comptée dès son commencement ; état `voided` (Q-A1) ; modes entraînement et évaluation ; principe de

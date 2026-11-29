@@ -86,7 +86,9 @@ vues et les fuites accidentelles, ce qui est l'objectif de 2.3 ; le risque rési
 - **Concurrence** : index unique partiel ; `SELECT … FOR UPDATE` ; `client_request_id` et `submit_request_id`.
 - **Rejeu** : CSRF existant ; idempotence ; tentative close ⇒ `attempt_closed`.
 - **Injection** : requêtes paramétrées ; contenus i18n rendus comme texte.
-- **Disponibilité** : PostgreSQL indisponible ⇒ 503 sans état partiel ; Redis indisponible ⇒ Q-S2.
+- **Disponibilité** : PostgreSQL indisponible ⇒ 503 sans état partiel ; Redis indisponible ⇒ **fail-closed** (503)
+  pour les opérations protégées par la limitation de débit, aucune modification de la politique Redis ; secours à
+  démontrer (Q-S2, DECISIONS-REMAINING § 2.2).
 - **Isolation** : filtre par établissement de l'inscription ; tests inter-établissements.
 - **Secrets** : aucun nouveau secret en 2.3.
 
