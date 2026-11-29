@@ -5,6 +5,7 @@ import { Notice } from "@/components/Notice";
 import { edition, pick } from "@/lib/edition";
 import { editorOrRedirect } from "@/lib/edition-guard";
 import { getDictionary } from "@/lib/i18n";
+import { getEditionDictionary } from "@/lib/i18n-edition";
 import { getMediaDictionary } from "@/lib/i18n-media";
 import { localeFrom } from "@/lib/route";
 
@@ -13,6 +14,7 @@ export default async function EditionHome({ params }: { params: Promise<{ locale
   const { allowed } = await editorOrRedirect(locale, `/${locale}/edition`);
   const t = getMediaDictionary(locale);
   const base = getDictionary(locale);
+  const te = getEditionDictionary(locale);
   const crumbs = [{ label: base.crumbs.home, href: `/${locale}` }, { label: t.hub.title }];
   if (!allowed) {
     return (
@@ -41,6 +43,18 @@ export default async function EditionHome({ params }: { params: Promise<{ locale
         <Link href={`/${locale}/edition/medias/televerser`} className={card} data-testid="hub-upload">
           <span className="text-lg font-semibold text-primary">{t.nav.upload}</span>
           <span className="mt-1 block text-fg-muted">{t.hub.uploadText}</span>
+        </Link>
+        <Link href={`/${locale}/edition/relecture`} className={card} data-testid="hub-review">
+          <span className="text-lg font-semibold text-primary">{te.nav.review}</span>
+          <span className="mt-1 block text-fg-muted">{te.hubCards.review}</span>
+        </Link>
+        <Link href={`/${locale}/edition/sources`} className={card} data-testid="hub-sources">
+          <span className="text-lg font-semibold text-primary">{te.nav.sources}</span>
+          <span className="mt-1 block text-fg-muted">{te.hubCards.sources}</span>
+        </Link>
+        <Link href={`/${locale}/edition/programmes`} className={card} data-testid="hub-programs">
+          <span className="text-lg font-semibold text-primary">{te.nav.programs}</span>
+          <span className="mt-1 block text-fg-muted">{te.hubCards.programs}</span>
         </Link>
       </nav>
       <section aria-labelledby="modules-titre" className="space-y-3">
