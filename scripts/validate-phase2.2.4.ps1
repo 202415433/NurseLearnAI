@@ -186,6 +186,24 @@ if (-not $reg) {
 # -----------------------------------------------------------------------------
 Log ""; Log ">>> Migrations 0011 et 0012, privilèges PostgreSQL"
 LogMem "après la non-régression"
+
+# Sauvegarde (2.2.4, décision du 28/11) : reprise GARANTIE du worker après un échec volontaire, et refus d'une
+# sauvegarde concurrente (verrou exclusif). La sauvegarde complète elle-même est validée par la 2.2.3-e.
+Log ""; Log ">>> Sauvegarde : reprise du worker après échec volontaire, refus d'une sauvegarde concurrente"
+$bkStart = Get-Date
+powershell -ExecutionPolicy Bypass -File "$root\scripts\backup-restore-media.ps1" -SimulateFailure 2>&1 | Out-Null
+$sf = Get-ChildItem "$logDir\backup-restore-*.json" -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -ge $bkStart } | Sort-Object LastWriteTime | Select-Object -Last 1
+$sfr = if ($sf) { try { Get-Content $sf.FullName -Raw -Encoding UTF8 | ConvertFrom-Json } catch { $null } } else { $null }
+Result "sauvegarde_echec_volontaire_worker_repris" ([bool]($sfr -and $sfr.echec_simule -and -not $sfr.ok -and $sfr.worker_pause.ok -and $sfr.worker_reprise.ok -and $sfr.taches_redis_conservees -and -not $sfr.backup)) "pause=$($sfr.worker_pause.ok) (code $($sfr.worker_pause.code_de_sortie), analyses $($sfr.worker_pause.analyses_en_cours), sessions $($sfr.worker_pause.sessions_worker_ouvertes)) ; reprise=$($sfr.worker_reprise.etat) auto-vérification=$($sfr.worker_reprise.auto_verification) ; Redis $($sfr.worker_pause.file_avant) -> $($sfr.worker_reprise.file_apres)"
+$lockPath = Join-Path $root "backups\.sauvegarde.lock"
+$held = $null
+try { $held = [System.IO.File]::Open($lockPath, [System.IO.FileMode]::OpenOrCreate, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None) } catch { $held = $null }
+$wBefore = (docker compose --profile media ps --format '{{.State}}/{{.Health}}' media-worker 2>$null | Out-String).Trim()
+powershell -ExecutionPolicy Bypass -File "$root\scripts\backup-restore-media.ps1" 2>&1 | Out-Null
+$concCode = $LASTEXITCODE
+if ($held) { $held.Close() }
+$wAfter = (docker compose --profile media ps --format '{{.State}}/{{.Health}}' media-worker 2>$null | Out-String).Trim()
+Result "sauvegarde_concurrente_refusee" ([bool]$held -and $concCode -eq 3 -and $wAfter -match '^running/healthy' -and $wBefore -eq $wAfter) "verrou tenu=$([bool]$held) ; code=$concCode ; worker $wBefore -> $wAfter (non interrompu)"
 docker compose --profile media up -d --wait 2>&1 | Out-Null
 $rev = Psql "SELECT version_num FROM alembic_version"
 Result "migration_0012_appliquee" ($rev -eq "0012_enrollment_learning_journey") $rev

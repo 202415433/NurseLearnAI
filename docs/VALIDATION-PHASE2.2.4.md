@@ -289,6 +289,8 @@ Constats des passages Windows (25/11) et corrections :
 | L7 — nouveaux téléversements pendant une péremption | Restent en quarantaine (aucun verdict « clean » possible) ; repris quand les signatures redeviennent valides (§ proposition) — aucun média n'est servi sans verdict valide |
 | L8 — mémoire du poste Windows de validation | 15,7 Go, moteur Docker 7,6 Go, souvent < 1 Go libre : arrêts brutaux du moteur observés (25/11). Contrôle préalable `scripts/preflight-phase2.2.4.ps1` (disponible ≥ 2 Go, marge d'engagement ≥ 4 Go) ; mesures journalisées avant et pendant le passage |
 | L9 — journal Docker de clamd tronqué | **Résolu le 28/11** par la recréation ciblée du seul conteneur clamd (`scripts/recreate-clamd-2.2.4.ps1`, 17/17, volumes conservés) : nouveau journal entièrement lisible. Le rechargement reste compté dans le journal propre de clamd |
+| L11 — anomalie persistante réécrite dans l'audit | La réconciliation du worker consigne `media.reconcile_report` à CHAQUE cycle (60 s) tant qu'une anomalie persiste (ici 8 médias fictifs en `scan_failed`, tentatives épuisées, depuis la pause ClamAV) : ~1 440 lignes par jour. À corriger dans une phase future (consigner sur changement d'état seulement) ; non modifié en 2.2.4 |
+| E3-3 — cohérence globale des sauvegardes | **Conservé (ouvert)** : la mise en pause du worker pendant la sauvegarde (2.2.4) supprime le seul écrivain de fond observé, mais ne rend pas la sauvegarde globalement cohérente si l'API ou d'autres services écrivent dans PostgreSQL ou RustFS pendant ce temps. Une stratégie globale reste à démontrer |
 | L10 — audit des anciens journaux | La partie de l'ancien journal Docker de clamd postérieure à l'entrée tronquée n'a **jamais** été lue : elle n'est pas auditée. Seuls la lecture possible, les dernières lignes et `clamd.log` sont sauvegardés et contrôlés |
 
 **Conditions avant production** : D9, D10, audit externe, R3 (secrets, rotation, WORM), D3-2/D3-4, sauvegardes
@@ -315,6 +317,32 @@ réels refusées (> 47 h), médias jamais validés, donc parcours et diffusion s
 poste (28/11) : FreshClam sain, téléchargement direct HTTP (`--no-dns`) : « up-to-date (28194) » — absence de
 nouvelle publication officielle, constatée aussi publiquement par d'autres projets. Aucune modification de la
 politique de fraîcheur (décision du 28/11 : attendre une nouvelle publication).
+
+**8e passage (28/11, 19 h 21, `88139fa`) : 73 contrôles 2.2.4 sur 74.** Signatures daily 28195 (3,4 h),
+contrôle préalable 25/25. Seul échec : `base_de_travail_inchangee` dans la sauvegarde de la 2.2.3-e. Diagnostic
+(requête d'audit sur la fenêtre de la sauvegarde, 01:00:57 → ~01:15 UTC) : seul écrivain, le compte rendu de
+réconciliation du worker (`media.reconcile_report`, une ligne par minute), émis parce que 8 médias fictifs du
+27/11 sont restés en `scan_failed` (tentatives épuisées pendant la pause ClamAV). La sauvegarde et la
+restauration isolée elles-mêmes sont conformes. Corrections (décision du 28/11, options 1 + 2) :
+1. **Révocation ciblée des 8 médias** — `scripts/revoke-failed-fictive-media-2.2.4.ps1` et
+   `scripts/revoke_failed_fictive_media.py` : liste fermée de huit identifiants ; provenance prouvée pour
+   chacun (état, 6 tentatives, créé le 27/11, compte `e2e-…@example.test`, établissement fictif ou contenu
+   public, historique antivirus uniquement composé de refus « signatures périmées » sur daily 28194, aucun
+   verdict, aucune copie saine) ; au moindre écart, aucune révocation. Mécanisme officiel
+   (`POST /api/v1/editorial/media/{id}/revoke`, relecteur plateforme fictif), justification explicite dans
+   `revoked_reason`, audit `media.revoked`. Contrôles après : révoqués, époque d'accès incrémentée, fichiers et
+   métadonnées conservés (empreinte, clé, inventaire RustFS), historique antivirus inchangé, plus jamais
+   sélectionnés pour réanalyse, anomalie close (aucun compte rendu pendant trois cycles). Vérifié en local sur
+   deux médias de test (refus sur provenance non conforme, puis révocation conforme, refus d'une seconde
+   exécution). *Résultat sur le poste : à consigner.*
+2. **Quiescence du worker pendant la sauvegarde** — `scripts/backup-restore-media.ps1` : verrou exclusif
+   (sauvegardes concurrentes refusées, code 3) ; arrêt GRACIEUX du worker (SIGTERM, analyse en cours terminée,
+   jusqu'à 300 s ; ClamAV non touché) ; attente d'aucun média « scanning » et d'aucune session
+   `nl_media_scanner` ; tâches Redis (flux et messages en attente) vérifiées avant/pendant/après ; reprise dans
+   un bloc `finally`, même en cas d'échec, puis état healthy et auto-vérification. Contrôles ajoutés :
+   2.2.3-e `worker_suspendu_puis_repris`, `taches_redis_conservees` ; 2.2.4
+   `sauvegarde_echec_volontaire_worker_repris` (`-SimulateFailure`) et `sauvegarde_concurrente_refusee`.
+   L'arrêt gracieux du worker par SIGTERM a été vérifié en local (arrêt en 3 s). Le risque **E3-3 reste ouvert**.
 
 **Archivage des versions indépendantes (mission 7, 28/11)** : les versions de modules et de leçons sont
 indépendantes des programmes (0006). La requête d'archivage des reliquats fictifs exclut désormais

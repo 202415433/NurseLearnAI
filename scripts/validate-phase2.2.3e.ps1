@@ -391,6 +391,9 @@ if ($Stage -eq 'e3') {
         if ($bkr.journal_rustfs) { Log "      RustFS : $($bkr.journal_rustfs)" }
         Result "restauration_sans_volume_reseau_interne" ([bool]$bkr.restauration_sans_volume -and $bkr.reseau_isole -and $bkr.base_de_travail_injoignable) "sans volume=$($bkr.restauration_sans_volume) réseau interne=$($bkr.reseau_isole) base de travail injoignable=$($bkr.base_de_travail_injoignable)"
         Result "base_de_travail_inchangee_aucun_volume" ([bool]$bkr.base_de_travail_inchangee -and $bkr.aucun_volume_cree_ni_supprime) "base=$($bkr.base_de_travail_inchangee) volumes=$($bkr.aucun_volume_cree_ni_supprime)"
+        # 2.2.4 : quiescence du worker d'analyse pendant la sauvegarde (arrêt gracieux, reprise garantie).
+        Result "worker_suspendu_puis_repris" ([bool]$bkr.worker_pause.ok -and [bool]$bkr.worker_reprise.ok) "pause : arrêt=$($bkr.worker_pause.arret_gracieux) code=$($bkr.worker_pause.code_de_sortie) analyses=$($bkr.worker_pause.analyses_en_cours) sessions=$($bkr.worker_pause.sessions_worker_ouvertes) ; reprise : $($bkr.worker_reprise.etat) auto-vérification=$($bkr.worker_reprise.auto_verification)"
+        Result "taches_redis_conservees" ([bool]$bkr.taches_redis_conservees) "avant=$($bkr.worker_pause.file_avant) ; pendant=$($bkr.worker_pause.file_pendant) ; après=$($bkr.worker_reprise.file_apres)"
     }
     # Dossier TEMPORAIRE des fichiers de test et des comptes fictifs (aucune donnée de la pile).
     Remove-Item -LiteralPath $fx -Recurse -Force -ErrorAction SilentlyContinue

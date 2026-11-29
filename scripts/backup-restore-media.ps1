@@ -15,7 +15,20 @@
 # 6. démontage des conteneurs et du réseau jetables ; contrôle : aucun volume créé ni supprimé, base de
 #    travail inchangée. Résultat JSON : docs\validation-logs\backup-restore-<date>.json (hors Git).
 # Ne supprime aucun volume ni aucune donnée. Aucun service payant.
+#
+# 2.2.4 (décision du 28/11) — QUIESCENCE DU WORKER D'ANALYSE pendant la sauvegarde :
+#  - verrou exclusif (backups\.sauvegarde.lock) : deux sauvegardes ne peuvent pas s'exécuter en même temps ;
+#  - le worker cesse de prendre de nouvelles analyses (arrêt GRACIEUX : SIGTERM, il termine l'analyse en
+#    cours, jusqu'à 300 s ; ClamAV reste démarré, aucun contrôle n'est désactivé) ; on attend qu'aucun média
+#    ne soit « scanning » et qu'aucune session nl_media_scanner ne reste ouverte ; les tâches Redis (flux
+#    nl:media:scan, messages en attente) sont conservées et vérifiées avant/après ;
+#  - reprise GARANTIE dans un bloc finally, même si la sauvegarde échoue, puis contrôle de l'état
+#    opérationnel (healthy, auto-vérification) ; -SimulateFailure provoque un échec volontaire APRÈS la mise
+#    en pause pour démontrer cette reprise.
+# Limite (E3-3, conservé) : la pause du worker ne rend pas la sauvegarde globalement cohérente si l'API ou
+# d'autres services écrivent dans PostgreSQL ou RustFS pendant ce temps.
 # =============================================================================
+param([switch]$SimulateFailure)
 $ErrorActionPreference = "Continue"
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $root = (Get-Location).Path
@@ -41,7 +54,50 @@ $PGPW = $envVars['POSTGRES_PASSWORD']
 function Psql([string]$sql) { (docker compose exec -T postgres psql -U $PGU -d $PGDB -X -q -At -c $sql 2>&1 | ForEach-Object { "$_" }) -join " " }
 $COUNTS = "SELECT (SELECT count(*) FROM users) || ' ' || (SELECT count(*) FROM media_assets) || ' ' || (SELECT count(*) FROM lesson_version_media) || ' ' || (SELECT count(*) FROM media_scan_events) || ' ' || (SELECT count(*) FROM media_legal_hold_events) || ' ' || (SELECT count(*) FROM audit_logs)"
 $result = [ordered]@{ stamp = $stamp }
+function RedisCmd([string]$cmd) { (docker compose exec -T redis sh -c "redis-cli -a `$REDIS_PASSWORD --no-auth-warning $cmd" 2>&1 | ForEach-Object { "$_" }) }
+function QueueState {
+    $len = (RedisCmd "XLEN nl:media:scan" | Select-Object -First 1)
+    $pend = (RedisCmd "XPENDING nl:media:scan media-scanners" | Select-Object -First 1)
+    return "flux=$len ; en_attente=$pend"
+}
+function WorkerState { (docker compose --profile media ps -a --format '{{.State}}/{{.Health}}' media-worker 2>$null | Out-String).Trim() }
 
+# Pause du worker : plus aucune nouvelle analyse, analyses engagées terminées, aucune écriture en cours.
+function Suspend-Worker {
+    $p = [ordered]@{ file_avant = QueueState }
+    $stop = (docker compose --profile media stop -t 300 media-worker 2>&1 | Out-String).Trim()
+    $p.arret_gracieux = ($LASTEXITCODE -eq 0)
+    $cid = (docker compose --profile media ps -a -q media-worker 2>$null | Out-String).Trim()
+    $p.code_de_sortie = (docker inspect -f "{{.State.ExitCode}}" $cid 2>$null | Out-String).Trim()
+    $p.etat = WorkerState
+    $scanning = "?"; $sessions = "?"
+    for ($i = 0; $i -lt 60; $i++) {
+        $scanning = Psql "SELECT count(*) FROM media_assets WHERE state = 'scanning'"
+        $sessions = Psql "SELECT count(*) FROM pg_stat_activity WHERE usename = 'nl_media_scanner'"
+        if ($scanning -eq "0" -and $sessions -eq "0") { break }
+        Start-Sleep -Seconds 5
+    }
+    $p.analyses_en_cours = $scanning
+    $p.sessions_worker_ouvertes = $sessions
+    $p.file_pendant = QueueState
+    $p.ok = [bool]($p.arret_gracieux -and $p.etat -match '^exited' -and $p.code_de_sortie -eq "0" -and $scanning -eq "0" -and $sessions -eq "0")
+    return $p
+}
+# Reprise : redémarrage, état healthy, auto-vérification (identité de service, signatures).
+function Resume-Worker {
+    $r = [ordered]@{}
+    docker compose --profile media start media-worker 2>&1 | Out-Null
+    $h = ""
+    for ($i = 0; $i -lt 60; $i++) { $h = WorkerState; if ($h -match '^running/healthy') { break }; Start-Sleep -Seconds 5 }
+    $r.etat = $h
+    $sc = LastJson ((docker compose exec -T media-worker python -m app.workers.media_scan --self-check 2>&1 | ForEach-Object { "$_" }) -join "`n")
+    $r.auto_verification = [bool]($sc -and $sc.identity -and $sc.signature_version)
+    $r.file_apres = QueueState
+    $r.ok = [bool]($h -match '^running/healthy' -and $r.auto_verification)
+    return $r
+}
+
+function Invoke-BackupRestore {
 $volsBefore = @(docker volume ls -q 2>$null | Sort-Object)
 $countsBefore = Psql $COUNTS
 Write-Host "Image d'outillage nurselearn-backup-tools…"
@@ -58,7 +114,7 @@ $b = LastJson $bk
 $result.backup = $b
 if (-not $b -or -not $b.ok) {
     $result.erreur = (($bk -split "`n" | Select-Object -Last 4) -join " ").Replace($key, "***").Replace("$PGPW", "***")
-    $result | ConvertTo-Json -Depth 6 | Set-Content $out -Encoding UTF8; Write-Host "Échec de la sauvegarde : $out"; exit 1
+    Write-Host "Échec de la sauvegarde."; return $false
 }
 $manifest = "/backup/$($b.manifest)"
 $archive = Join-Path $root "backups\$($b.archive)"
@@ -132,9 +188,43 @@ $result.compteurs_travail = "$countsBefore"
 $ok = $b.ok -and $verify['normal'].ok -and (-not $verify['tamper'].ok) -and (-not $verify['wrong-key'].ok) -and $result.restauration.ok `
     -and $result.restauration_sans_volume -and $result.reseau_isole -and $result.base_de_travail_injoignable -and $result.aucun_volume_cree_ni_supprime `
     -and $result.base_de_travail_inchangee -and $result.archive_hors_git -and $result.cle_absente_du_manifeste
-$result.ok = [bool]$ok
-$json = ($result | ConvertTo-Json -Depth 6).Replace($key, "***")
-Set-Content -Path $out -Value $json -Encoding UTF8
 Write-Host "Sauvegarde : backups\$($b.archive) ($([math]::Round($b.archive_bytes / 1MB, 1)) Mio) ; restauration isolée : $(if ($result.restauration.ok) { 'conforme' } else { 'NON conforme' })"
-Write-Host "Résultat : $out"
+return [bool]$ok
+}
+
+# --- Verrou, pause du worker, sauvegarde, reprise GARANTIE ------------------------------------------
+$lockPath = Join-Path $root "backups\.sauvegarde.lock"
+$lock = $null
+try { $lock = [System.IO.File]::Open($lockPath, [System.IO.FileMode]::OpenOrCreate, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None) }
+catch { $lock = $null }
+if (-not $lock) {
+    $result.sauvegarde_concurrente_refusee = $true
+    $result.ok = $false
+    $result | ConvertTo-Json -Depth 6 | Set-Content -Path $out -Encoding UTF8
+    Write-Host "Une autre sauvegarde est en cours (verrou $lockPath) : refus. Résultat : $out"
+    exit 3
+}
+$result.sauvegarde_concurrente_refusee = $false
+$ok = $false
+try {
+    $result.worker_pause = Suspend-Worker
+    if (-not $result.worker_pause.ok) { throw "worker non suspendu proprement (analyses ou écritures en cours)" }
+    if ($SimulateFailure) { $result.echec_simule = $true; throw "échec volontaire de la sauvegarde (-SimulateFailure)" }
+    $ok = [bool](@(Invoke-BackupRestore) | Select-Object -Last 1)   # seule la valeur de retour compte
+}
+catch {
+    $result.erreur = "$($_.Exception.Message)".Replace($key, "***")
+    $ok = $false
+}
+finally {
+    $result.worker_reprise = Resume-Worker
+    $result.taches_redis_conservees = [bool]($result.worker_pause -and $result.worker_pause.file_avant -eq $result.worker_pause.file_pendant)
+    $lock.Close()
+    $ok = [bool]($ok -and $result.worker_pause.ok -and $result.worker_reprise.ok -and $result.taches_redis_conservees)
+    $result.ok = $ok
+    $json = ($result | ConvertTo-Json -Depth 6).Replace($key, "***")
+    Set-Content -Path $out -Value $json -Encoding UTF8
+    Write-Host "Worker : pause=$($result.worker_pause.ok) reprise=$($result.worker_reprise.ok) ($($result.worker_reprise.etat)) ; tâches Redis conservées=$($result.taches_redis_conservees)"
+    Write-Host "Résultat : $out"
+}
 if ($ok) { exit 0 } else { exit 1 }
