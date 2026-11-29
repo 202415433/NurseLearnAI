@@ -43,95 +43,16 @@ espacée (Phase 3).
 | **2.3.5** Compétences et progression | complétion avec quiz obligatoires ; preuves théoriques ; vues établissement ; rôle `results_viewer` | 2.3.2, 2.3.4 ; Q-C1, Q-C2, Q-S4 | fonctions SQL, routes, vues | A6, A8, A17 | T-24, T-25, T-40, T-22, T-58–T-61, T-66 | non-rétroactivité ; plafond `theory_proficient` | NO-GO si un quiz peut produire `verified_in_practice` |
 | **2.3.6** Validation complète | `scripts/validate-phase2.3.ps1`, passage Windows complet | 2.3.1–2.3.5 | script, `VALIDATION-PHASE2.3.md` | L6, L8 | matrice complète (66 cas) + `validate-phase2.2.4` intégral (dont `sauvegarde_worker_arrete_non_redemarre`) | passage propre sans exception mémoire | GO fusion seulement sur autorisation |
 
-## 3. Décisions restantes — texte exact présenté le 2026-11-29 et détail
+## 3. Décisions restantes
 
-Le texte « question originale » ci-dessous reproduit **mot pour mot** la ligne présentée dans la version
-précédente de ce plan (commit `be99f2f`). Aucune approbation n'est déduite pour une décision dont le contenu ne
-vous avait pas été détaillé.
-
-### Q-A1
-- **Question originale** : « « annulée » = `voided` existant » — proposition : « Oui, pas de nouvel état ».
-- **Options** : (a) conserver `voided` ; (b) ajouter `cancelled`.
-- **Recommandation** : (a).
-- **Justification** : même sens ; évite une migration de contrainte et un état redondant.
-- **Conséquences** : motif obligatoire `voided_reason` (énuméré, ARCHITECTURE § 6.1) ; libellé « annulée » à l'écran.
-- **Compatibilité** : conforme à la mission 4 (« conservation de l'état existant voided »).
-- **Statut** : **tranchée** (mission 4).
-
-### Q-A2
-- **Question originale** : « Tentative expirée : noter les réponses enregistrées ? » — proposition : « Oui (expired → graded) ».
-- **Options** : (a) noter les réponses enregistrées à l'expiration ; (b) expirée = 0, non notée ; (c) expirée = annulée.
-- **Recommandation** : (a).
-- **Justification** : ne pénalise pas le travail enregistré ; déterministe (réponses horodatées côté serveur).
-- **Conséquences** : transition `expired → graded` par le système (vérification paresseuse + balayage) ; tentative imputée.
-- **Compatibilité** : compatible (durée désactivée par défaut : cas rare).
-- **Statut** : **en attente**.
-
-### Q-V1
-- **Question originale** : « Retrait d'une question pendant une tentative » — proposition : « Neutralisation (alternative : annulation de la tentative) ».
-- **Options** : (a) neutralisation, et annulation non imputable si les questions valides restantes < `min_valid_questions` ; (b) annulation systématique non imputable ; (c) laisser la question.
-- **Recommandation** : (a), règle détaillée en ARCHITECTURE § 8.
-- **Justification** : conserve le travail de l'apprenant tant que l'évaluation reste significative.
-- **Conséquences** : dénominateur recalculé ; `min_valid_questions` (5 par défaut) figé par version ; événements d'audit.
-- **Compatibilité** : conforme à la mission 7 (aucune tentative sans question valide ne réussit ; historique immuable).
-- **Statut** : **en attente**.
-
-### Q-E1
-- **Question originale** : « Statuts de question à 5 états remplaçant `in_review`/`retired` » — proposition : « Oui, migration additive (tables vides) ».
-- **Options** : (a) 5 états (`draft`, `medical_review`, `approved`, `published`, `archived`) par nouvelle contrainte ; (b) conserver les 4 états Phase 1 et ajouter un état de publication ailleurs.
-- **Recommandation** : (a).
-- **Justification** : aligne questions, quiz et leçons (ADR-0009) ; tables vides, aucun risque de données.
-- **Conséquences** : nouvelle contrainte dans une nouvelle migration (0001 n'est pas modifiée) ; la migration vérifie que `questions` est vide.
-- **Compatibilité** : compatible.
-- **Statut** : **en attente**.
-
-### Q-D3
-- **Question originale** : « Réutiliser `questions`/`answers` comme versions (vs tables parallèles) » — proposition : « Réutiliser ».
-- **Options** : (a) réutiliser `questions` (versions) et `answers` (options figées) ; (b) tables parallèles `question_versions` et options versionnées.
-- **Recommandation** : (a), conditions en DATA-MODEL § 2.
-- **Justification** : aucune table redondante ; invariants tenables par gardes.
-- **Conséquences** : PK de `quiz_questions` remplacée ; colonnes de politique de `quizzes` rendues inertes ; cascades → RESTRICT.
-- **Compatibilité** : compatible (mission 6).
-- **Statut** : **en attente**.
-
-### Q-S1
-- **Question originale** : « Nouvelle permission `assessment:view_results` » — proposition : « Oui ».
-- **Options** : (a) permission portée par un rôle applicatif dédié `results_viewer` attribué individuellement ; (b) ajout aux rôles `instructor`/`org_admin` ; (c) réutiliser `student:view_progress`.
-- **Recommandation** : (a).
-- **Justification** : les permissions sont attribuées par rôle ; (b) la donnerait à tous les détenteurs de `cohort:manage`, ce que vous excluez.
-- **Conséquences** : nouveau rôle **applicatif** (ligne de `roles`, pas un rôle PostgreSQL) en 2.3.5 ; garde de prérequis ; audit.
-- **Compatibilité** : conforme à la mission 9.
-- **Statut** : **principe tranché** ; **modalités en attente** (ARCHITECTURE § 9.1).
-
-### Q-S2
-- **Question originale** : « Soumission si Redis indisponible » — proposition : « Autorisée, limitation dégradée et journalisée ».
-- **Options** : (a) soumission possible, limitation de débit dégradée et journalisée ; (b) soumission refusée (503) tant que Redis est indisponible.
-- **Recommandation** : (a).
-- **Justification** : la notation ne dépend que de PostgreSQL ; refuser ferait expirer des tentatives pour une cause technique.
-- **Conséquences** : test T-27 ; alerte d'exploitation.
-- **Compatibilité** : compatible.
-- **Statut** : **en attente**.
-
-### Q-R1
-- **Question originale** : « Rétention des tentatives et réponses » — proposition d'alors : « À fixer avec l'AIPD (R1) — proposition : durée de l'inscription + 3 ans ».
-- **Options** : (a) durée unique (proposition d'alors, **retirée**) ; (b) politique configurable par juridiction (et établissement), RESTRICT, désactivation, pseudonymisation, anonymisation si appropriée, gel juridique, validation juridique avant production.
-- **Recommandation** : (b) ; la durée « + 3 ans » est **retirée** (mission 12 : aucune durée universelle).
-- **Justification** : obligations différentes selon les pays ; aucune conservation indéfinie.
-- **Conséquences** : SECURITY § 6 ; table de politique de rétention future (non créée).
-- **Compatibilité** : conforme à la mission 12.
-- **Statut** : **en attente** (validation juridique requise).
-
-### Nouvelles décisions issues de l'arbitrage
-
-| Id | Question | Recommandation | Statut |
-|---|---|---|---|
-| Q-M1 | Imposer le mode `assessment` à tout quiz `required` | Oui (en `training`, le corrigé est connu dès la 1re tentative) | en attente |
-| Q-S3 | Propriétaire dédié aux droits minimaux pour les fonctions de notation (option 2) | Plus tard ; 2.3.1 avec l'option 1 | en attente |
-| Q-S4 | Réponses détaillées visibles par `results_viewer` | Non en 2.3 (minimisation) | en attente |
-| Q-C1 | Table `competency_evidence` en ajout seul | Oui (option A) | en attente |
-| Q-C2 | Conditions minimales de `theory_proficient` (ARCHITECTURE § 11) | Oui | en attente |
+Le détail complet (intitulés exacts, options, recommandations, conséquences, statut, blocages par sous-lot) est
+maintenu dans **[PHASE2.3-DECISIONS-REMAINING](PHASE2.3-DECISIONS-REMAINING.md)** (2026-11-29), qui remplace cette
+section pour éviter une double source.
 
 ## 4. Dépendance de 2.3.3 au lot 2.2.6
+
+Plan détaillé du sous-lot ciblé : [PHASE2.2.6A-PLAN](PHASE2.2.6A-PLAN.md). Préparation de 0013 :
+[PHASE2.3.1-READINESS](PHASE2.3.1-READINESS.md).
 
 Preuves : inventaire des routes `services/api/app/domains/editorial/*.py` et des pages
 `apps/web/app/[locale]/edition/**` sur `main` `acc47ac`.
@@ -168,5 +89,7 @@ dépendances bloquantes (relecture, composition, publication, sources) ; puis 2.
 
 - **Fusion de la PR documentaire** : GO recommandé si les 8 contrôles CI sont verts — décision vôtre.
 - **Phase 2.3.1** : **NO-GO** tant que ADR-0012, 0013 et 0014 ne sont pas approuvés et que Q-D3, Q-E1, Q-A2,
-  Q-V1 ne sont pas tranchées ; la protection de `main` doit être appliquée avant (actuellement **non appliquée**).
+  Q-V1, Q-M1 ne sont pas tranchées (la protection de `main` est active depuis le 2026-11-29).
 - Aucune publication médicale réelle tant que D9 et D10 restent ouverts.
+- Le contrôle `sauvegarde_worker_arrete_non_redemarre` sera exécuté au **prochain passage Windows complet
+  pertinent** (2.2.6-a4 ou 2.3.1, selon l'ordre), et non reporté à 2.3.6 ; E3-3 reste ouvert.

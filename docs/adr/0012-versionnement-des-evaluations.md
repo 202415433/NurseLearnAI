@@ -1,7 +1,7 @@
 # ADR-0012 — Versionnement des évaluations par édition
 
 **Statut** : **proposé** (2026-11-29). Orientation acceptée sous réserve le 2026-11-29 ; reste « proposé » tant
-que les décisions bloquantes (Q-D3, Q-E1) ne sont pas explicitement approuvées. Aucune mise en œuvre.
+que les décisions bloquantes (Q-D3, Q-E1, Q-V1) et l'ADR lui-même ne sont pas explicitement approuvés. Aucune mise en œuvre.
 Prolonge [ADR-0009](0009-editions-figees-et-workflow-editorial.md) et [ADR-0010](0010-versions-de-modules-par-edition.md).
 
 ## Contexte
@@ -39,4 +39,6 @@ non reliées aux éditions, vides et non exposées.
 ## Conséquences
 
 Migration additive vérifiant que les tables Phase 1 sont vides ; contraintes de statut et PK remplacées par une
-nouvelle migration (aucune réécriture de 0001–0012) ; 4 nouvelles tables (+ 1 facultative, Q-C1).
+nouvelle migration (aucune réécriture de 0001–0012) ; 4 nouvelles tables dans 0013 ; `competency_evidence`
+(Q-C1) et un lien figé question → objectif (Q-C2) relèveraient d'une migration de 2.3.5. Juridiction des
+questions contrôlée à la validation d'édition comme pour les versions de leçon (0006).

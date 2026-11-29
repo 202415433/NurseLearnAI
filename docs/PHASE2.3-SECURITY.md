@@ -159,11 +159,14 @@ juridique obligatoire avant la production** (AIPD, R1). Aucune suppression de do
 | A10 | Contournement du temps (horloge client) | moyenne | faible (pas d'usage certificatif) | moyen | échéance serveur uniquement | T-12, T-13 |
 | A11 | Suppression en cascade de l'historique (`ON DELETE CASCADE` sur `exam_attempts`) | faible | élevé | élevé | passage en RESTRICT par migration additive ; désactivation et pseudonymisation au lieu de suppression (§ 6) | T-35, T-62, T-63 |
 | A12 | Moteur de notation utilisé comme oracle (soumissions répétées pour déduire le corrigé) | moyenne | moyen | élevé | aucune notation hors tentative ; score global seul avant clôture en mode `assessment` ; quota imputable ; délai | T-50, T-51, T-52 |
-| A13 | API compromise lisant le corrigé via les fonctions éditoriales (`nl_actor()` déclaré par l'API) | faible | élevé | élevé | options 2 puis 3 (§ 3.3) ; audit externe ; journalisation des lectures éditoriales | T-56 (documentaire) |
+| A13 | API compromise lisant le corrigé via les fonctions éditoriales (`nl_actor()` déclaré par l'API) | faible | élevé | élevé | options 2 puis 3 (§ 3.3) ; preuve de l'acteur auprès de la base (Q-S5) ; audit externe ; journalisation des lectures éditoriales ; R2 reste ouvert tant que l'identité est déclarée | T-56 (documentaire) |
 | A14 | Rétablissement involontaire du droit de table (`GRANT SELECT ON ALL TABLES` dans une migration future) | moyenne | élevé | élevé | test D14 de non-régression sur les privilèges de colonne | T-53, T-54 |
 | A15 | Contournement du quota par annulation | moyenne | moyen | élevé | quota consommé dès la création ; motifs non imputables réservés au système et aux gestionnaires, tracés | T-45 à T-49 |
 | A16 | Utilisation future d'un résultat affecté par un retrait de sécurité | moyenne | moyen | élevé | signal « non fiable » dérivé ; exclusion des preuves de compétence | T-57, T-58 |
 | A17 | Confusion entre progression (`student:view_progress`) et résultats (`assessment:view_results`) | moyenne | moyen | moyen | périmètres distincts documentés et testés | T-59, T-60 |
 | A18 | Conservation excessive ou effacement inapproprié des données d'évaluation | moyenne | élevé | élevé | politique par juridiction, validation juridique, gel juridique, RESTRICT | T-62, T-63, T-64 |
+
+Risques propres au sous-lot éditorial 2.2.6-a : W1 à W8, [PHASE2.2.6A-PLAN § 6](PHASE2.2.6A-PLAN.md).
+Audit détaillé des privilèges : [PHASE2.3.1-READINESS § 2 et § 4](PHASE2.3.1-READINESS.md).
 
 Aucune déclaration de préparation à la production.

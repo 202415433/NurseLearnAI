@@ -1,7 +1,7 @@
 # ADR-0013 — Tentatives et notation déterministe côté serveur
 
 **Statut** : **proposé** (2026-11-29). Q-P1 à Q-P4 et Q-A1 **tranchées** le 2026-11-29 ; l'ADR reste « proposé »
-tant que Q-A2 et Q-D3 ne sont pas approuvées. Aucune mise en œuvre.
+tant que Q-A2, Q-V1, Q-D3 et Q-M1 ne sont pas approuvées et que l'ADR n'est pas explicitement approuvé. Aucune mise en œuvre.
 
 ## Contexte
 
@@ -24,14 +24,30 @@ idempotence, ni garde de transition ; leurs cascades détruiraient l'historique.
      pénalité ni crédit partiel (Q-P2) ;
    - Association : `points × bonnes paires / éléments gauches`, plafonné, doublons et éléments invalides refusés
      (Q-P3) ;
-   - arithmétique entière exacte (unité 1/84 000 de point, ≤ 8 éléments gauches) ; réussite par comparaison
-     exacte avant arrondi ; affichage tronqué à deux décimales (Q-P4) ; seuil 80 % par défaut, non
-     réglementaire (Q-P1).
+   - arithmétique entière exacte, seuil 80 % par défaut non réglementaire (Q-P1), affichage tronqué à deux
+     décimales (Q-P4) — détail au § « Fractions de points » ci-dessous.
 6. Temps, expiration et score décidés par le serveur ; durée maximale désactivée par défaut.
+
+## Fractions de points (association)
+
+Une association à `n` éléments gauches rapporte `points × bonnes / n`, valeur souvent non décimale finie (1/3,
+2/7). Aucune division n'est effectuée :
+
+1. Les points d'une question sont des centièmes entiers (`numeric(6,2)` × 100).
+2. `n` ≤ 8, donc `n` divise 840 (PPCM de 1 à 8). Unité interne : 1/84 000 de point.
+3. Score d'une question en unités : `centièmes × 840 × bonnes / n` — **entier exact** ; QCU, QCM, Vrai/Faux : `n = 1`.
+4. `score_units` et `max_units` sont des sommes d'entiers (`bigint`).
+5. Réussite : `score_units × 100 ≥ seuil_en_centièmes × max_units`, comparaison **entière**, avant tout arrondi.
+6. Affichage seulement : points = `score_units / 84 000` et pourcentage = `score_units × 100 / max_units`,
+   **tronqués** à deux décimales ; un échec ne peut pas s'afficher égal au seuil (79,996 % → 79,99 %).
+
+Exemple : question de 1,00 point, 1 paire correcte sur 3 → 100 × 840 × 1 / 3 = 28 000 unités (0,3333… point),
+affiché « 0,33 » ; aucune erreur d'arrondi n'atteint la décision de réussite.
 
 ## Points ouverts
 
-Q-A2 (notation des tentatives expirées), Q-D3.
+Q-A2 (notation des tentatives expirées), Q-V1 (retrait en cours de tentative), Q-D3, Q-M1 ; voir
+[PHASE2.3-DECISIONS-REMAINING](../PHASE2.3-DECISIONS-REMAINING.md).
 
 ## Conséquences
 

@@ -1,7 +1,8 @@
 # ADR-0015 — Compétences évaluées : preuve théorique, jamais compétence pratique
 
 **Statut** : **proposé** (2026-11-29). Principe « un quiz n'attribue jamais `verified_in_practice` » **approuvé**
-le 2026-11-29 ; l'ADR reste « proposé » tant que Q-C1 et Q-C2 ne sont pas approuvées. Aucune mise en œuvre.
+le 2026-11-29 ; l'ADR reste « proposé » tant que Q-C1 et Q-C2 ne sont pas approuvées et que l'ADR n'est pas explicitement
+approuvé. Aucune mise en œuvre.
 
 ## Contexte
 
@@ -16,7 +17,8 @@ n'est ni peuplé ni versionné.
    réussies en mode `assessment` ; couverture de chaque objectif lié ; taux ≥ seuil ; tentative non signalée ;
    **jamais** une seule question correcte.
 3. Preuves traçables : tentative, versions de quiz et de question, édition, juridiction, version du référentiel —
-   table `competency_evidence` en ajout seul recommandée (Q-C1).
+   table `competency_evidence` en ajout seul recommandée (Q-C1), dans une migration de 2.3.5 (pas 0013) ;
+   lien figé question → objectif nécessaire à la couverture (Q-C2).
 4. Retrait de sécurité : preuves exclues des calculs futurs, historique intact.
 5. Libellés FR/EN imposés et mention obligatoire : indicateur théorique, sans qualification clinique,
    certification ni autorisation d'exercer.
