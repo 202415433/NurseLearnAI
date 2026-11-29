@@ -61,7 +61,7 @@ ligne ⇒ arrêt de 2.3.1** et présentation d'une stratégie de conservation (Q
 | Rôle `results_viewer` | ligne de la table `roles` (donnée de référence) | pas de table ; **2.3.5** |
 | Politique de rétention par juridiction | — | **hors 0013** ; avant production (Q-R1) |
 
-Conclusion : les **4 tables** suffisent pour 0013 et les sous-lots 2.3.1 à 2.3.4 (79 → **83** tables), **à
+Mise à jour du 2026-11-29 : Q-V1b approuvée, **5 tables** et **84 tables** au total. Conclusion d'origine : les **4 tables** suffisent pour 0013 et les sous-lots 2.3.1 à 2.3.4 (79 → **83** tables), **à
 l'exception** de la couverture des objectifs essentiels exigée par Q-V1 (approuvée sous conditions le 2026-11-29),
 qui demande un lien figé question → objectif : décision **Q-V1b** (recommandé : table `question_objectives` dans
 0013, **84** tables ; **périmètre modifié, approbation requise**). Deux tables supplémentaires
@@ -162,8 +162,9 @@ Comparaison avec `nl_owner` comme propriétaire : un défaut dans une fonction S
 `nl_owner` s'exécute avec **tous** les droits (y compris `ALTER TABLE`, désactivation de déclencheurs) ; avec
 `nl_assessment_owner`, il est borné aux droits ci-dessus. Coût : un rôle de plus à créer (rôles de cluster, création
 idempotente), inventaire D14 et `test_postgres_roles.py` étendus, downgrade qui supprime le rôle seulement s'il ne
-possède plus rien. **Recommandation : adopter.** Cette évolution **ajoute un rôle au modèle D14 et modifie le plan
-0013** : selon votre consigne, elle est **soumise à votre approbation avant implémentation** (condition 10).
+possède plus rien. **Q-S3 APPROUVÉE le 2026-11-29** : 0013 créera ce rôle (aucun mot de passe, aucun `SET ROLE` possible depuis
+`nl_api`, aucun privilège global, aucun `CREATE` sur les schémas applicatifs à l'exécution, aucun `TEMP`). **Rôle
+non créé à ce jour.**
 Elle ne change rien à R2/A13 : la confiance dans `nl.actor_id` demeure (§ 4.4).
 
 ## 5. Plan de la migration 0013 (non écrite)
@@ -241,17 +242,17 @@ ouvert.**
 
 | # | Condition | État au 2026-11-29 |
 |---|---|---|
-| 1 | PR documentaire intégrée | en attente de votre fusion |
-| 2 | CI 8/8 sur `main` après fusion | à vérifier |
-| 3 | ADR 0012 à 0014 actualisés et approuvés | actualisés ; « approuvés sous réserve », confirmation de l'intégration attendue |
+| 1 | PR documentaire intégrée | **fait** (PR #24, `e30be74`) ; la présente révision documentaire reste locale |
+| 2 | CI 8/8 sur `main` après fusion | **fait** (8/8 sur `e30be74`) |
+| 3 | ADR 0012 à 0014 actualisés et approuvés | **fait** (approuvés le 2026-11-29, conformité § 5 de DECISIONS-REMAINING) |
 | 4 | Formule de notation corrigée | **fait** (ADR-0013) |
-| 5 | Douze tables vérifiées sur la base Windows réelle | **non fait** : commande au § 1 |
-| 6 | Zéro ligne confirmé | dépend de 5 |
+| 5 | Douze tables vérifiées sur la base Windows réelle | **fait** (2026-11-29) |
+| 6 | Zéro ligne confirmé | **fait** : 0 ligne dans les douze tables |
 | 7 | Sauvegarde préalable vérifiée | à faire avant la migration (`scripts/backup-restore-media.ps1`, vérification de restauration) |
-| 8 | Migration 0012 confirmée | base d'audit : `0012_enrollment_learning_journey` ; base Windows : dépend de 5 |
+| 8 | Migration 0012 confirmée | **fait** : `0012_enrollment_learning_journey` sur la base Windows |
 | 9 | Audit des permissions | **fait** sur base jetable (§ 2) ; à confirmer sur Windows au passage complet |
-| 10 | Propriétaire SQL choisi | **en attente** (Q-S3, § 4.5) |
-| — | Q-V1b (lien question → objectif) | **en attente** : conditionne le périmètre de 0013 |
+| 10 | Propriétaire SQL choisi | **fait** : `nl_assessment_owner` (Q-S3 approuvée) |
+| — | Q-V1b / Q-V2 | **approuvées** : 5 tables, 84 au total ; blocage pédagogique sécurisé |
 
 Si une condition échoue, le lot 2.3.1 s'arrête.
 

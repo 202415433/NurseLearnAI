@@ -64,8 +64,8 @@ cascades destructives — ce qui est une évolution par nouvelle migration, pas 
 | Preuves de compétence | **option A** : `competency_evidence` (ajout seul : apprenant, compétence, tentative, version de quiz, versions de question, juridiction, version du référentiel, résultat) ; **option B** : `competency_assessments.evidence` jsonb seulement | **décision Q-C1** (option A recommandée) |
 | Examens, simulations, cartes | inchangés, hors périmètre | — |
 
-Bilan : **4 nouvelles tables** dans 0013 (79 → **83** tables), **84** si `question_objectives` est approuvée
-(Q-V1b) ; `competency_evidence` (Q-C1) en 2.3.5. Aucune table Phase 1 n'est
+Bilan : **5 nouvelles tables** dans 0013 (`question_objectives` approuvée le 2026-11-29, Q-V1b) : 79 → **84** tables ;
+`competency_evidence` (Q-C1) en 2.3.5. Aucune table Phase 1 n'est
 dupliquée. Alternative écartée (Q-D3, en attente) : tables parallèles `question_versions`/`quiz_version_options`.
 
 ### 3.1 Filiation des versions d'une même question

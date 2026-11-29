@@ -155,16 +155,22 @@ déclencheur — **84 tables** au lieu de 83 ; (b) colonnes tableau `objective_i
 étrangère, intégrité par déclencheur, 83 tables ; (c) reporter la couverture des objectifs à 2.3.5 et n'appliquer
 en 2.3.1 que le minimum de questions. **Recommandation : (a)**, car la même table sert à Q-C2 (évite une migration
 ultérieure) et garde des clés étrangères ; les objectifs cités par une question publiée deviennent immuables
-(garde sur `learning_objectives`, table existante). **Modifie le périmètre de 0013 : votre approbation est requise.**
+(garde sur `learning_objectives`, table existante). **Statut : APPROUVÉE (2026-11-29, 3e arbitrage)** : `question_objectives` ajoutée au modèle de 0013 (cinq
+nouvelles tables, **84 tables**) ; contraintes : versions pédagogiques, juridiction, établissement, objectifs
+applicables à l'édition, intégrité référentielle, immutabilité des versions figées, absence de doublons, aucune
+suppression destructive ; aucune modification rétroactive d'une question figée. Table **non créée** à ce jour.
 
 **Q-V2 — Progression quand un quiz obligatoire devient inutilisable (nouvelle, en attente).** Si la version d'un
 quiz `required` est bloquée par un retrait, les inscriptions actives de cette édition ne peuvent plus le réussir.
 Options : (a) l'exigence reste bloquante : le module ne peut pas être terminé tant qu'une nouvelle édition n'est
 pas publiée et que l'établissement n'a pas réinscrit les apprenants (aucune migration automatique) ; (b) l'exigence
 de **ce** quiz est neutralisée pour cette édition (événement d'audit, mention « exigence neutralisée pour raison
-de sécurité » sur la complétion) ; les autres exigences restent. **Recommandation : (b)**, règle déterministe fixée
-avant toute publication, donc non rétroactive ; prérequis : un module terminé ainsi déverrouille ses dépendants
-normalement. Dans tous les cas : **aucune inscription terminée n'est rouverte**, une réussite passée reste
+de sécurité » sur la complétion) ; les autres exigences restent. Recommandation de l'assistant : (b).
+**Statut : APPROUVÉE (2026-11-29, 3e arbitrage) dans une forme différente : « blocage pédagogique sécurisé avec
+résolution éditoriale »** — proche de (a) : aucune réussite ni validation de module automatique, prérequis non
+contournés, activités indépendantes accessibles, apprenant informé, équipe éditoriale alertée, nouvelle version et
+nouvelle édition préparées, aucun transfert silencieux. Règle complète en 15 points : ADR-0013 § « Retrait rendant
+un quiz obligatoire invalide ». Les modalités de **transfert** vers une édition corrigée restent à approuver. Dans tous les cas : **aucune inscription terminée n'est rouverte**, une réussite passée reste
 acquise, une tentative signalée « non fiable » ne compte plus pour les compétences.
 
 ### 1.6 Q-M1
@@ -182,7 +188,7 @@ version approuvée est immuable).
 | Q-S2 | « Soumission si Redis indisponible » | ~~limitation dégradée~~ : **non validée** ; défaut **fail-closed** ; stratégie de secours à démontrer (§ 2.2) | en attente — fail-closed par défaut |
 | Q-R1 | « Rétention des tentatives et réponses » | voir § 3 ; la proposition « durée de l'inscription + 3 ans » est **retirée** | **garanties techniques approuvées** (2026-11-29) ; durées légales par juridiction en attente (validation juridique) |
 | Q-M1 † | « Imposer le mode `assessment` à tout quiz `required` » | oui | **APPROUVÉE** (2026-11-29), imposée en base |
-| Q-S3 † | « Propriétaire dédié aux droits minimaux pour les fonctions de notation (option 2) » | étude avancée à 2.3.1 à votre demande : **adopter `nl_assessment_owner`** (PHASE2.3.1-READINESS § 4.5) | en attente — **modifie D14 et 0013 : approbation requise avant implémentation** |
+| Q-S3 † | « Propriétaire dédié aux droits minimaux pour les fonctions de notation (option 2) » | adopter `nl_assessment_owner` (PHASE2.3.1-READINESS § 4.5) | **APPROUVÉE** (2026-11-29, 3e arbitrage) ; rôle créé par 0013 seulement, **pas maintenant** |
 | Q-S4 † | « Réponses détaillées visibles par `results_viewer` » | non en 2.3 (minimisation) | **REFUSÉE pour 2.3** (2026-11-29) : aucune réponse détaillée individuelle |
 | Q-C1 † | « Table `competency_evidence` en ajout seul » | oui, dans une migration de 2.3.5 (pas dans 0013) | orientation retenue (2026-11-29) ; modalités définitives avant 2.3.5 |
 | Q-C2 † | « Conditions minimales de `theory_proficient` (ARCHITECTURE § 11) » | oui ; lien figé question → objectif (Q-V1b) | orientation retenue (≥ 3 questions distinctes, mode `assessment`, couverture, preuves non invalidées) ; modalités définitives avant 2.3.5 |
@@ -200,10 +206,11 @@ version approuvée est immuable).
 | Q-E1 | **oui** | | oui | | | | |
 | Q-A2 | **oui** (garde de transition) | oui | | | | | |
 | Q-V1 (approuvée sous conditions) | **oui** (table et fonction) | oui | oui (écran de retrait) | | | | |
-| Q-V1b | **oui** (périmètre de 0013) | | | | oui (Q-C2) | | |
-| Q-V2 | **oui** (règle de complétion figée) | | | | oui | | |
+| Q-V1b (approuvée) | **oui** (périmètre de 0013) | | | | oui (Q-C2) | | |
+| Q-V2 (approuvée) | **oui** (règle de complétion figée) | | | | oui | | |
+| Transfert vers édition corrigée | | | | | oui | | à approuver séparément |
 | Q-M1 | **oui** (contrainte de rattachement) | | oui | | | | |
-| Q-S3 | **oui** (choix du propriétaire, condition 10 de la mission 23) | | | | | | |
+| Q-S3 (approuvée) | **oui** (rôle créé par 0013) | | | | | | |
 | Q-S2 | | **oui** (fail-closed tant que non tranchée) | | | | oui | |
 | Q-S1 (modalités) | | | | | **oui** | | |
 | Q-S4 | | | | | **oui** | | |
@@ -254,3 +261,25 @@ QCU, QCM, Vrai/Faux, Association ; réponse courte reportée ; seuil 80 % par d�
 proportionnelle ; calcul exact ; affichage tronqué à deux décimales ; trois tentatives par défaut ; tentative
 comptée dès son commencement ; état `voided` (Q-A1) ; modes entraînement et évaluation ; principe de
 `assessment:view_results` ; aucune attribution de `verified_in_practice` par un quiz.
+
+## 5. Vérification de conformité des ADR (3e arbitrage, 2026-11-29)
+
+| ADR | Réserve exigée | Intégrée ? | Où |
+|---|---|---|---|
+| 0012 | Q-D3 (réutilisation, filiation, numéro, juridiction, traductions, options propres, empreinte, protection) | oui | Décision 2, Alternatives |
+| 0012 | Q-E1 (5 états, aucune auto-approbation, aucun archivage d'une version citée) | oui | Décision 6 |
+| 0012 | Q-V1 (neutralisation, minimum, couverture, annulation non imputable, dénominateur nul) | oui | Décision 7 |
+| 0012 | Chaîne édition → module → quiz → question → options | oui | Décision 1 |
+| 0012 | Brouillon modifiable ≠ version figée | oui | Décision 6bis |
+| 0012 | Versions partagées entre éditions | oui | Décision 6ter |
+| 0012 | `form_snapshot` sans corrigé | oui | Décision 8 |
+| 0013 | Correction mathématique (`× 10 000`, 80 % ⇒ 8 000) | oui | Unités et formule |
+| 0013 | Q-A2 | oui | Décision 7, Courses |
+| 0013 | Q-V1 | oui | Décision 8 |
+| 0013 | Q-M1 | oui | Décision 5 |
+| 0013 | Bornes numériques (bigint, 200 questions, seuils 0/100 %, égalité, ±1, troncature) | oui | Bornes et types |
+| 0013 | Courses concurrentes | oui | Courses concurrentes et idempotence |
+| 0013 | Idempotence | oui | idem |
+| 0014 | 11 protections (SELECT de table, colonnes, lecture indirecte, `form_snapshot`, SECURITY DEFINER verrouillées, EXECUTE/PUBLIC, `search_path`, TEMP, oracle, accès en masse, journalisation) | oui | Protections exigées |
+
+Aucune réserve manquante : ADR-0012, 0013 et 0014 passent au statut **approuvé** ; ADR-0015 reste **proposé**.
