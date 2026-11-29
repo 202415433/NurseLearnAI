@@ -23,7 +23,8 @@ from app.domains.identity.sessions import AuthContext
 router = APIRouter(prefix="/api/v1/editorial", tags=["édition : sources médicales"])
 
 _COLUMNS = (
-    "id, kind, title, authors, publisher, publication_year, url, doi, isbn, jurisdiction_id, status, "
+    "id, kind, title, authors, publisher, publication_year, url, doi, isbn, jurisdiction_id, "
+    "(SELECT j.code FROM jurisdictions j WHERE j.id = jurisdiction_id) AS jurisdiction_code, status, "
     "superseded_by, last_verified_at, verified_by, created_at, updated_at"
 )
 _SELECT_ONE = text(f"SELECT {_COLUMNS} FROM medical_references WHERE id = :id")  # noqa: S608 - colonnes fixes
@@ -54,7 +55,11 @@ async def list_references(
     status: str | None = Query(None, pattern="^(active|superseded|withdrawn)$"),
     verified: bool | None = None,
     q: str | None = Query(None, min_length=2, max_length=100),
+    kind: str | None = Query(None, pattern="^(guideline|regulation|textbook|article|official_website|standard)$"),
+    jurisdiction: str | None = Query(None, pattern=r"^[A-Za-z0-9-]{2,20}$"),
 ) -> list[dict[str, Any]]:
+    """Filtres type et juridiction ajoutés en 2.2.6-a (M5). « Vérifiée » ne dépend QUE de `verified_by`
+    et `last_verified_at`, posés par un relecteur habilité : jamais d'une adresse ou d'un domaine."""
     if not _any_content_role(ctx):
         raise problem("forbidden")
     rows = await db.execute(
@@ -64,9 +69,17 @@ async def list_references(
             "AND (CAST(:verified AS boolean) IS NULL OR "
             "(verified_by IS NOT NULL AND last_verified_at IS NOT NULL) = :verified) "
             "AND (CAST(:q AS text) IS NULL OR title ILIKE '%' || :q || '%' OR doi = :q) "
+            "AND (CAST(:kind AS text) IS NULL OR kind = :kind) "
+            "AND (CAST(:jur AS text) IS NULL OR jurisdiction_id = (SELECT id FROM jurisdictions WHERE code = :jur)) "
             "ORDER BY title, id LIMIT 500"
         ),
-        {"status": status, "verified": verified, "q": q},
+        {
+            "status": status,
+            "verified": verified,
+            "q": q,
+            "kind": kind,
+            "jur": jurisdiction.upper() if jurisdiction else None,
+        },
     )
     return [_out(r) for r in rows.mappings()]
 

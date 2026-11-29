@@ -7,17 +7,19 @@ publication réelle d'un programme médical reste désactivée (`medical_publica
 
 from __future__ import annotations
 
+import uuid
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Request, Response
 from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
 from app.core.errors import ProblemError
 from app.domains.editorial import schemas as s
-from app.domains.editorial.errors import BASE, problem
-from app.domains.editorial.queries import ensure_publishable
+from app.domains.editorial.errors import BASE, _pg_details, code_for, problem
+from app.domains.editorial.queries import ensure_publishable, publication_issues
 from app.domains.editorial.scope import ensure_can, ensure_visible, load
 from app.domains.editorial.tx import check_if_match, editorial_tx, etag_of, record
 from app.domains.identity.deps import Auth, Db, SensitiveAuth, get_settings_dep, parse_uuid
@@ -198,6 +200,54 @@ async def patch_release(
             db, request, ctx, "content.updated", "program_release", entity.id, entity.org, modules=len(body.modules)
         )
     return await _respond(db, ctx, rid, response)
+
+
+async def database_rule_blocker(db: AsyncSession, release_id: uuid.UUID) -> str | None:
+    """Première règle de `nl_validate_release_v2` (étape « publish ») violée par l'édition, en code stable."""
+    try:
+        async with db.begin_nested() as savepoint:
+            await db.execute(text("SELECT nl_validate_release_v2(:r, 'publish', NULL)"), {"r": release_id})
+            await savepoint.rollback()
+    except DBAPIError as exc:
+        sqlstate, hint, message = _pg_details(exc)
+        return code_for(sqlstate, hint, message) or "publication_requirements"
+    return None
+
+
+# Conditions de production d'un programme médical (affichées, jamais contournables depuis l'interface).
+MEDICAL_CONDITIONS = ("D9_mfa_reviewers", "D10_qualified_medical_reviewer", "medical_publication_enabled")
+
+
+@router.get("/releases/{release_id}/checks", summary="Contrôles de publication SANS publier (2.2.6-a, M3)")
+async def release_checks(release_id: str, ctx: Auth, db: Db, settings: SettingsDep) -> dict[str, Any]:
+    """Diagnostic en LECTURE SEULE : mêmes contrôles éditoriaux que la publication (`publication_issues`),
+    état de l'édition et garde de publication médicale. Aucune transaction d'écriture, aucun acteur
+    déclaré, aucun changement d'état. La base revérifie encore tout (médias, sous-titres, sources) au
+    moment de la publication réelle : ce diagnostic n'est pas une autorisation de publier."""
+    entity = await load(db, ctx, "releases", parse_uuid(release_id), what="Édition")
+    blockers: list[dict[str, Any]] = []
+    if entity.status != "approved":
+        blockers.append({"issue": "release_not_approved", "entity_id": str(entity.id), "status": entity.status})
+    if entity.row["is_medical"] and not settings.medical_publication_enabled:
+        blockers.append(
+            {"issue": "medical_publication_disabled", "entity_id": str(entity.id), "conditions": MEDICAL_CONDITIONS}
+        )
+    blockers.extend(await publication_issues(db, entity.id))
+    # Règles de la base appliquées à la soumission et à la publication (prérequis circulaires, juridiction
+    # incohérente, composants…) : la fonction de validation est STABLE (aucune écriture) et lève à la PREMIÈRE
+    # règle violée. Appel dans un point de sauvegarde annulé ; seul le code stable est rapporté.
+    rule = await database_rule_blocker(db, entity.id)
+    if rule and not any(b["issue"] == rule for b in blockers):
+        blockers.append({"issue": rule, "entity_id": str(entity.id), "source": "database_rule"})
+    await db.rollback()  # aucune écriture n'a eu lieu ; termine la transaction de lecture
+    return {
+        "release_id": entity.id,
+        "status": entity.status,
+        "is_medical": entity.row["is_medical"],
+        "publishable": not blockers,
+        "blockers": blockers[:100],
+        "scope": "editorial_checks",
+    }
 
 
 @router.post("/releases/{release_id}/publish", summary="Publier une édition approuvée (seule voie de publication)")
