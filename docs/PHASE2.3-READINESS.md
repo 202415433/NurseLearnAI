@@ -35,3 +35,9 @@
 
 Tuteur IA, certifications professionnelles, examens cliniques, paiements et abonnements, publication de tout
 contenu médical réel.
+
+## Mise à jour 2026-11-29 — préparation 2.3.0
+
+Le plan détaillé et l'architecture proposée sont dans [PHASE2.3-PLAN](PHASE2.3-PLAN.md) (avec ARCHITECTURE,
+DATA-MODEL, API-CONTRACTS, TEST-PLAN, SECURITY, UX) et les ADR **proposés** 0012 à 0015. Aucun prérequis
+ci-dessus n'est levé par ces documents : ils restent soumis à approbation (liste des décisions Q-* dans le plan).
