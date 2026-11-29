@@ -1,89 +1,122 @@
 # Phase 2.3 — Modèle de données des évaluations (audit et proposition)
 
-> **Statut : proposition, aucune migration.** Base : `main` `acc47ac`, tête 0012 (79 tables). Décisions
-> associées : [ADR-0012](adr/0012-versionnement-des-evaluations.md),
-> [ADR-0013](adr/0013-tentatives-et-notation-deterministe.md),
-> [ADR-0014](adr/0014-protection-des-reponses.md), [ADR-0015](adr/0015-competences-evaluees.md) (toutes
-> **proposées**). Plan : [PHASE2.3-PLAN](PHASE2.3-PLAN.md).
+> **Statut : proposition, aucune migration, aucun rôle créé.** Base : `main` `acc47ac`, migration en tête
+> `0012`. Orientations acceptées sous réserve le 2026-11-29 ; ADR [0012](adr/0012-versionnement-des-evaluations.md),
+> [0013](adr/0013-tentatives-et-notation-deterministe.md), [0014](adr/0014-protection-des-reponses.md),
+> [0015](adr/0015-competences-evaluees.md) en statut **proposé**. Plan et décisions :
+> [PHASE2.3-PLAN](PHASE2.3-PLAN.md).
 
 ## 1. Audit des entités existantes
 
-Toutes les tables d'évaluation datent de `0001_core.sql` (Phase 1). **Aucune n'est exposée** par l'API, aucune
-n'est alimentée par les seeds, `nl_api` n'y a que **SELECT** (0009, « tables des phases futures : chaque phase
-accordera ses droits dans sa propre migration »). Seuls des déclencheurs de 0003 les concernent (relecteur des
-questions, vérificateur de compétences, cohérence d'établissement des questions de quiz/examen).
+Toutes les tables d'évaluation datent de `0001_core.sql` (Phase 1). **Aucune n'est exposée** par l'API ni
+alimentée par les seeds. `nl_api` y a **SELECT au niveau table** (0009 : `GRANT SELECT ON ALL TABLES IN SCHEMA
+public TO nl_api`) et aucune écriture. Seuls des déclencheurs de 0003 les concernent (relecteur ≠ auteur des
+questions, vérificateur des compétences, cohérence d'établissement des questions de quiz/examen).
 
 | Entité (nom réel) | Colonnes clés | Contraintes / index | Relations | Isolation | Éditions figées | Lacunes pour 2.3 |
 |---|---|---|---|---|---|---|
-| `questions` | `type` (8 formats), `specialty_id`, `competency_id`, `organization_id`, `level`, `difficulty`, `stem_i18n`, `case_context_i18n`, `explanation_i18n` (obligatoire), `media_resource_id`, `hotspot_spec`, `tags`, `origin` (`human`/`ai_generated`), `status` (`draft`,`in_review`,`approved`,`retired`), `version_no`, `author_id`, `reviewed_by/at` | approuvée ⇒ relecteur horodaté ; `ix_questions_bank`, `ix_questions_competency`, GIN `tags` ; déclencheur 0003 relecteur ≠ auteur | spécialité, compétence, établissement, `answers`, `question_references` | établissement : colonne présente ; **juridiction : absente** | **aucune** : une ligne est modifiable, pas d'empreinte, pas d'état `published`/`archived`, `media_resource_id` vise l'ancienne table `learning_resources` et non `media_assets` | identité stable des versions, workflow à 5 états, empreinte, juridiction, médias sécurisés, date de prochaine révision |
-| `answers` | `question_id`, `position`, `text_i18n`, `is_correct`, `match_key`, `correct_order`, `feedback_i18n` | `UNIQUE (question_id, position)` | → `questions` (CASCADE) | héritée de la question | aucune | identifiant d'option stable exposable ; immutabilité ; **colonnes de corrigé lisibles par `nl_api`** |
-| `question_references` | `question_id`, `reference_id`, `locator` | PK composée | → `medical_references` (RESTRICT) | — | aucune | exigence « source active et vérifiée » pour un contenu médical (comme 0006 pour les leçons) |
-| `quizzes` | `module_id`, `lesson_id`, `kind` (`practice`,`lesson_check`,`module_final`), `title_i18n`, `pass_mark_pct` (défaut **70**), `shuffle`, `access_tier`, `status` (`draft`,`published`,`archived`) | — | → `modules`, `lessons` (CASCADE) | établissement via le module | **aucune** : seuil et mélange modifiables ; pas de version | versions figées ; politique de tentative complète ; lien à une **version de module** |
-| `quiz_questions` | `quiz_id`, `question_id`, `position`, `points` (numeric(6,2) > 0) | PK (quiz, question) ; déclencheur 0003 d'établissement | → `quizzes`, `questions` (RESTRICT) | contrôlée (0003) | aucune | rattachement à une version de quiz, pas à un quiz modifiable |
-| `exams`, `exam_questions` | examens chronométrés, plan de tirage, barème ECOS | — | programme, module, établissement | établissement | aucune | **hors périmètre 2.3** (Phase 4, F3.4/F3.8) : non utilisés |
-| `exam_attempts` | `user_id`, `exam_id` XOR `quiz_id`, `status` (`in_progress`,`submitted`,`graded`,`expired`,`voided`), `form_snapshot` (obligatoire), `started_at`, `expires_at`, `submitted_at`, `score_points`, `max_points`, `score_pct`, `passed`, `graded_by/at` | cible unique ; soumise ⇒ horodatée ; notée ⇒ score et réussite ; `score_points ≤ max_points` ; index utilisateur / quiz | → `users` (**CASCADE**), `quizzes` (**CASCADE**) | **aucune** (ni inscription, ni édition, ni établissement) | `form_snapshot` permet la reproductibilité (F3.5) ; aucune immutabilité après notation | inscription, édition, version de quiz, numéro de tentative, idempotence, garde de transitions, suppression en cascade incompatible avec la conservation |
-| `attempt_responses` | `attempt_id`, `question_id`, `response` (jsonb), `is_correct`, `points_awarded`, `grader_comment`, `answered_at` | PK (tentative, question) | → `exam_attempts` (CASCADE), `questions` | via la tentative | aucune | gel après soumission ; validation du format ; pas de journal des modifications |
-| `competencies`, `competency_scopes` | référentiel par spécialité ; `domain` (`knowledge`,`skill`,`attitude`), `risk_level`, `is_regulated_act` ; portée par métier (`in_scope` … `to_verify`) | code unique | spécialité, métier, source | référentiel global | n/a | **aucune donnée** (portées PAB proposées « to_verify », non insérées) |
-| `learning_objectives`, `objective_competencies` | objectifs de module/leçon (taxonomie de Bloom) ↔ compétences | — | module, leçon | via le module | **non versionnés** (globaux) | objectifs d'une version de module/quiz ; aujourd'hui non figés par édition |
-| `competency_assessments` | `user_id`, `competency_id`, `level` (`not_assessed`,`emerging`,`developing`,`theory_proficient`,`verified_in_practice`), `evidence` jsonb, `verified_by/at` | `verified_in_practice` ⇒ vérificateur ≠ apprenant (CHECK + déclencheur 0003) | utilisateur, compétence | **aucune** (ni établissement, ni juridiction) | n/a | provenance des preuves, distinction théorie / pratique, isolation des lecteurs |
-| `review_cards` | répétition espacée | — | question | — | — | **hors périmètre** (Phase 3, F2.7) |
-| `student_progress`, `learning_events`, `enrollments` (0005–0012) | progression par inscription, module, version de leçon ; `nl_enrollment_completion` | gardes 0012 | édition, version de module | établissement et juridiction via l'inscription (0012) | conformes | ne connaissent pas les quiz : complétion de module = leçons obligatoires seulement |
-| `module_versions` et liens (0006) | versions immuables de modules, citées par les éditions | gardes 0006, `nl_module_version_in_published_release` | édition | établissement du module | conformes | ne citent pas de quiz |
+| `questions` | `type` (8 formats), `specialty_id`, `competency_id`, `organization_id`, `level`, `difficulty`, `stem_i18n`, `case_context_i18n`, `explanation_i18n` (obligatoire), `media_resource_id`, `hotspot_spec`, `tags`, `origin` (`human`/`ai_generated`), `status` (`draft`,`in_review`,`approved`,`retired`), `version_no`, `author_id`, `reviewed_by/at` | approuvée ⇒ relecteur horodaté ; `ix_questions_bank`, `ix_questions_competency`, GIN `tags` ; déclencheur 0003 relecteur ≠ auteur | spécialité, compétence, établissement, `answers`, `question_references` | établissement : colonne ; **juridiction : absente** | **aucune** : ligne modifiable, pas d'empreinte, pas de `published`/`archived` ; `media_resource_id` vise l'ancienne table `learning_resources`, pas `media_assets` | filiation des versions, workflow à 5 états, empreinte, juridiction, médias sécurisés, prochaine révision |
+| `answers` | `question_id`, `position`, `text_i18n`, `is_correct`, `match_key`, `correct_order`, `feedback_i18n` | `UNIQUE (question_id, position)` | → `questions` (CASCADE) | héritée | aucune | identifiant d'option exposable ; immutabilité ; **corrigé lisible par `nl_api`** |
+| `question_references` | `question_id`, `reference_id`, `locator` | PK composée | → `medical_references` (RESTRICT) | — | aucune | exigence « source active et vérifiée » (comme 0006 pour les leçons) |
+| `quizzes` | `module_id`, `lesson_id`, `kind` (`practice`,`lesson_check`,`module_final`), `title_i18n`, `pass_mark_pct` (défaut **70**), `shuffle`, `access_tier`, `status` | — | → `modules`, `lessons` (CASCADE) | établissement via le module | **aucune** | versions figées ; politique complète ; lien à une version de module |
+| `quiz_questions` | `quiz_id`, `question_id`, `position`, `points` (numeric(6,2) > 0) | **PK (quiz_id, question_id)** ; déclencheur 0003 d'établissement | → `quizzes`, `questions` (RESTRICT) | contrôlée (0003) | aucune | la PK empêche une même version de question dans deux versions d'un même quiz |
+| `exams`, `exam_questions` | examens chronométrés, ECOS | — | — | établissement | aucune | **hors périmètre** (Phase 4) |
+| `exam_attempts` | `user_id`, `exam_id` XOR `quiz_id`, `status` (`in_progress`,`submitted`,`graded`,`expired`,`voided`), `form_snapshot` (jsonb obligatoire), `started_at`, `expires_at`, `submitted_at`, `score_points`, `max_points`, `score_pct`, `passed`, `graded_by/at` | cible unique ; soumise ⇒ horodatée ; notée ⇒ score ; `score_points ≤ max_points` | → `users` (**CASCADE**), `quizzes` (**CASCADE**), `exams` (CASCADE) | **aucune** | `form_snapshot` permet la reproductibilité (F3.5) | inscription, édition, version de quiz, n° de tentative, idempotence, transitions, cascades destructives |
+| `attempt_responses` | `attempt_id`, `question_id`, `response` jsonb, `is_correct`, `points_awarded`, `grader_comment`, `answered_at` | PK (tentative, question) | → `exam_attempts` (**CASCADE**) | via la tentative | aucune | gel après soumission ; validation de format |
+| `competencies`, `competency_scopes` | référentiel par spécialité ; portées par métier (`in_scope` … `to_verify`) | code unique | spécialité, métier, source | global | n/a | **aucune donnée** ; **pas de version du référentiel** |
+| `learning_objectives`, `objective_competencies` | objectifs ↔ compétences | — | module, leçon | via le module | **non versionnés** | objectifs non figés par édition |
+| `competency_assessments` | PK (`user_id`, `competency_id`), `level`, `evidence` jsonb, `verified_by/at` | `verified_in_practice` ⇒ vérificateur ≠ apprenant | → `users` (**CASCADE**), `competencies` (**CASCADE**) | **aucune** | n/a | une seule ligne par apprenant et compétence : pas de preuves multiples ni de provenance relationnelle |
+| `enrollments`, `student_progress`, `learning_events` (0005–0012) | inscription (`pending`,`active`,`suspended`,`completed`,`revoked`,`withdrawn`), progression | gardes 0012 ; `user_id` RESTRICT | édition, version de module | établissement (facultatif) et juridiction via l'inscription | conformes | ignorent les quiz |
+| `users` | `status` (`pending_verification`,`active`,`suspended`,`deactivated`,`anonymized`), `deleted_at` | — | — | — | — | base existante pour la désactivation et la pseudonymisation |
 
-**Constats** : (1) le modèle Phase 1 est un modèle « banque de questions modifiable » ; il ne respecte ni les
-éditions figées (ADR-0009/0010) ni la séparation des corrigés ; (2) les tables sont **vides et non exposées** :
-on peut les faire évoluer par migrations additives (colonnes, contraintes, déclencheurs, privilèges de colonne)
-**sans réécrire de données** ; (3) aucune table nouvelle n'est nécessaire pour les quiz et les questions
-eux-mêmes ; trois tables de liaison et deux journaux le sont (ci-dessous).
+Constats : (1) le modèle Phase 1 est une banque **modifiable** ; il ne respecte ni les éditions figées ni la
+séparation des corrigés ; (2) les tables sont **vides et non exposées** : elles peuvent évoluer par migration
+additive (la migration 2.3.1 devra **vérifier qu'elles sont vides** et échouer sinon) ; (3) la réutilisation est
+possible **à condition** de remplacer la PK de `quiz_questions`, les contraintes de statut de `questions` et les
+cascades destructives — ce qui est une évolution par nouvelle migration, pas une réécriture d'historique.
 
-## 2. Modèle proposé (réutilisation maximale, aucune table redondante)
+## 2. Réutilisation : vérification des invariants
 
-Principe : **réutiliser les tables Phase 1 comme tables de versions immuables**, à l'image de `lesson_versions`,
-et ne créer que les liens indispensables vers les éditions (ADR-0012).
+| Table réutilisée | Invariant visé | Possible sans affaiblissement ? | Condition |
+|---|---|---|---|
+| `questions` comme **version** immuable | contenu figé dès `approved` | oui | déclencheur d'immutabilité ; nouveaux statuts ; `lineage_id` ; empreinte |
+| `answers` comme options figées | options et corrigé figés avec la version | oui | immutabilité héritée de la version ; CASCADE remplacé par RESTRICT |
+| `quizzes` comme **identité** | aucune politique modifiable | oui, avec réserve | `pass_mark_pct`, `shuffle`, `status` Phase 1 deviennent **inertes** : garde refusant toute valeur autre que la valeur par défaut, pour éviter une double source |
+| `quiz_questions` | contenu d'une version de quiz | oui | PK → `(quiz_version_id, question_id)` ; clé composite garantissant que la version appartient au quiz |
+| `exam_attempts` | tentative liée à inscription, édition, version | oui | colonnes ajoutées, clé composite `(quiz_version_id, quiz_id)`, cascades → RESTRICT, gardes de transition |
+| `attempt_responses` | réponses gelées | oui | garde (tentative `in_progress` seulement) |
+| `competency_assessments` | indicateur théorique traçable | **partiellement** | PK (utilisateur, compétence) ne permet qu'une ligne : la provenance détaillée exige une table de preuves (décision **Q-C1**, § 3) |
+
+## 3. Modèle proposé
 
 | Élément | Proposition | Nature |
 |---|---|---|
-| Question (version) | **`questions`** : chaque ligne devient une **version immuable** ; ajout de `lineage_id` (identité stable = id de la 1re version), `jurisdiction_id` (NULL = commun), `content_sha256`, `submitted_at`, `published_by/at`, `archived_at`, `next_review_due`, `media_asset_id` (→ `media_assets`, rattachement contrôlé comme 2.2.3-e) ; statuts alignés sur le workflow à 5 états (`draft`,`medical_review`,`approved`,`published`,`archived`) — `in_review` et `retired` remplacés **par une migration additive** (table vide) | colonnes + contraintes |
-| Options de réponse | **`answers`** = options **figées** de la version de question ; `id` = identifiant exposé (opaque) ; `is_correct`, `match_key`, `correct_order`, `feedback_i18n` = **corrigé** (privilège de colonne retiré à `nl_api`, ADR-0014) | privilèges + garde d'immutabilité |
-| Quiz (identité) | **`quizzes`** = identité stable (module, leçon, nature) ; les colonnes de politique Phase 1 (`pass_mark_pct`, `shuffle`, `status`) deviennent **sans effet** (documentées, non supprimées) | réutilisée |
-| Quiz (version) | **`quiz_versions`** (nouvelle) : `quiz_id`, `version_no`, workflow à 5 états, auteur ≠ relecteur, empreinte, **politique figée** (§ 4 de PHASE2.3-ARCHITECTURE) | **nouvelle** (justifiée : une version de politique ne peut pas vivre dans la ligne d'identité) |
-| Questions d'une version | **`quiz_questions`** réutilisée en **`quiz_version_id`** + `question_id` (version) + `position` + `points` (numeric exact) — la colonne `quiz_id` reste pour l'identité | colonne ajoutée |
-| Rattachement pédagogique | **`module_version_quizzes`** (nouvelle) : `module_version_id`, `quiz_version_id`, `lesson_id` facultatif, `position`, `required` | **nouvelle** (même logique que `module_version_lessons`) |
-| Retrait de sécurité | **`question_safety_retractions`** (nouvelle, ajout seul) : version de question retirée, motif, auteur | **nouvelle** (comme `program_release_retractions`) |
-| Tentative | **`exam_attempts`** réutilisée : ajout `enrollment_id`, `release_id`, `quiz_version_id`, `attempt_no`, `client_request_id`, `grading_rule`, `voided_reason` ; `user_id` et `quiz_id` passent en **RESTRICT** par contrainte additive (nouvelle clé étrangère, l'ancienne étant remplacée dans une migration documentée) ; statuts conservés (`voided` = annulée) | colonnes + gardes |
-| Réponses | **`attempt_responses`** réutilisée : `response` validé par format ; gel après soumission ; `points_awarded` exact | gardes |
-| Journal des tentatives | **`attempt_status_events`** (nouvelle, ajout seul) : comme `enrollment_status_events` | **nouvelle** |
-| Compétences | `competency_assessments` réutilisée ; preuves théoriques **calculées** et tracées (ADR-0015) ; `verified_in_practice` **jamais** alimenté par un quiz | gardes |
-| Objectifs | `learning_objectives` + `objective_competencies` réutilisées ; un quiz/question cite des objectifs et compétences ; la version de question fige `competency_id` | réutilisées |
-| Examens, simulations, cartes de révision | **inchangés, hors périmètre** | — |
+| Question (version) | **`questions`** : chaque ligne = version immuable ; `lineage_id`, `version_no`, `derived_from_id`, `jurisdiction_id` (NULL = commun), `content_sha256`, `submitted_at`, `published_at`, `archived_at`, `next_review_due`, `media_asset_id` (→ `media_assets`, rattachement contrôlé comme 2.2.3-e), `competency_framework_version` ; statuts `draft`,`medical_review`,`approved`,`published`,`archived` (Q-E1) | colonnes + contraintes |
+| Options | **`answers`** : options figées ; `id` exposé (UUID opaque) ; `is_correct`, `match_key`, `correct_order`, `feedback_i18n` = **corrigé**, illisible par `nl_api` (§ 6) | privilèges + immutabilité |
+| Quiz (identité) | **`quizzes`** | réutilisée |
+| Quiz (version) | **`quiz_versions`** : `quiz_id`, `version_no`, statut à 5 états, auteur, relecteur, empreinte, **politique figée** (PHASE2.3-ARCHITECTURE § 4) | **nouvelle** |
+| Questions d'une version | **`quiz_questions`** + `quiz_version_id`, PK remplacée | réutilisée |
+| Rattachement | **`module_version_quizzes`** : `module_version_id`, `quiz_version_id`, `lesson_id` facultatif, `position`, `required` | **nouvelle** |
+| Retrait de sécurité | **`question_safety_retractions`** (ajout seul) : version de question, motif, auteur, date | **nouvelle** |
+| Tentative | **`exam_attempts`** + `enrollment_id`, `release_id`, `quiz_version_id`, `attempt_no`, `client_request_id`, `submit_request_id`, `grading_rule`, `voided_reason`, `quota_imputable`, `score_units` (entier exact, § 5) | colonnes + gardes |
+| Réponses | **`attempt_responses`** : format validé, gel | gardes |
+| Journal | **`attempt_status_events`** (ajout seul) : transitions **et** événements (`question_neutralized`, `flagged_unreliable`, `quota_restored`) | **nouvelle** |
+| Preuves de compétence | **option A** : `competency_evidence` (ajout seul : apprenant, compétence, tentative, version de quiz, versions de question, juridiction, version du référentiel, résultat) ; **option B** : `competency_assessments.evidence` jsonb seulement | **décision Q-C1** (option A recommandée) |
+| Examens, simulations, cartes | inchangés, hors périmètre | — |
 
-Bilan : **4 nouvelles tables** (`quiz_versions`, `module_version_quizzes`, `question_safety_retractions`,
-`attempt_status_events`) au lieu d'une refonte complète ; aucune table Phase 1
-dupliquée. Alternative écartée (à confirmer, décision **Q-D3**) : tables parallèles `question_versions` /
-`quiz_version_options`, qui laisseraient `questions` et `answers` redondantes.
+Bilan : **4 nouvelles tables**, plus **1 facultative** (`competency_evidence`, Q-C1). Aucune table Phase 1 n'est
+dupliquée. Alternative écartée (Q-D3, en attente) : tables parallèles `question_versions`/`quiz_version_options`.
 
-## 3. Diagramme — modèle actuel (Phase 1, non exposé)
+### 3.1 Filiation des versions d'une même question
+
+- `lineage_id` = identifiant de la **première** version (auto-référence pour v1) ; `UNIQUE (lineage_id, version_no)`.
+- Nouvelle version : copie de la dernière version de la lignée, `version_no = max + 1` sous verrou de la lignée,
+  statut `draft` ; ses options sont **de nouvelles lignes `answers`** (les identifiants d'options ne sont jamais
+  partagés entre versions).
+- FR et EN vivent dans la **même** version (ADR-0006) : une correction de traduction crée une nouvelle version.
+- Adaptation à une autre juridiction : **nouvelle lignée** avec `derived_from_id` (traçabilité, pas d'héritage
+  implicite de validation).
+- Une seule version `draft` par lignée à la fois ; plusieurs versions `published` peuvent coexister (citées par
+  des éditions différentes), comme pour les modules (ADR-0010).
+
+### 3.2 `form_snapshot` : ce qu'il contient, ce qu'il ne contient pas
+
+Le `form_snapshot` actuel est une colonne de `exam_attempts`, donc lisible par `nl_api`. Il devient le
+**formulaire apprenant** et ne contient **aucun corrigé** :
+
+```jsonc
+{ "schema": 1, "quiz_version_id": "…", "seed": "…",          // graine de mélange
+  "questions": [ { "question_id": "<version>", "sha256": "…", "position": 1, "points": "1.00",
+                   "type": "matching", "option_order": ["<id>", …], "right_order": ["<id>", …] } ] }
+```
+
+Il ne contient ni `is_correct`, ni `match_key`, ni `correct_order`, ni explication, ni rétroaction. Aucun
+**instantané interne de notation** n'est nécessaire : le corrigé vit dans les lignes `answers` **immuables** de
+la version citée (l'empreinte garantit l'identité). Si un tel instantané devenait nécessaire, il serait stocké
+dans une table distincte sans aucun privilège pour `nl_api` (même régime que `answers`).
+
+## 4. Diagrammes
+
+### 4.1 Modèle actuel (Phase 1, non exposé)
 
 ```mermaid
 erDiagram
   specialties ||--o{ questions : "spécialité"
-  competencies ||--o{ questions : "compétence (facultatif)"
-  organizations ||--o{ questions : "établissement (facultatif)"
-  questions ||--o{ answers : "options + corrigé"
+  competencies ||--o{ questions : "compétence"
+  organizations ||--o{ questions : "établissement"
+  questions ||--o{ answers : "options + corrigé (CASCADE)"
   questions ||--o{ question_references : "sources"
-  modules ||--o{ quizzes : "module"
-  quizzes ||--o{ quiz_questions : ""
+  modules ||--o{ quizzes : "module (CASCADE)"
+  quizzes ||--o{ quiz_questions : "PK quiz+question"
   questions ||--o{ quiz_questions : ""
   users ||--o{ exam_attempts : "CASCADE"
   quizzes ||--o{ exam_attempts : "CASCADE"
-  exam_attempts ||--o{ attempt_responses : ""
-  competencies ||--o{ competency_assessments : ""
-  users ||--o{ competency_assessments : ""
-  learning_objectives ||--o{ objective_competencies : ""
-  competencies ||--o{ objective_competencies : ""
+  exam_attempts ||--o{ attempt_responses : "CASCADE"
+  users ||--o{ competency_assessments : "CASCADE"
+  competencies ||--o{ competency_assessments : "CASCADE"
 ```
 
-## 4. Diagramme — modèle proposé (2.3, après approbation)
+### 4.2 Modèle proposé
 
 ```mermaid
 erDiagram
@@ -91,35 +124,43 @@ erDiagram
   module_versions ||--o{ program_release_modules : ""
   module_versions ||--o{ module_version_quizzes : "NOUVEAU"
   quiz_versions ||--o{ module_version_quizzes : ""
-  quizzes ||--o{ quiz_versions : "NOUVEAU : versions figées + politique"
-  quiz_versions ||--o{ quiz_questions : "quiz_version_id (ajouté)"
+  quizzes ||--o{ quiz_versions : "NOUVEAU (politique figée)"
+  quiz_versions ||--o{ quiz_questions : "PK version+question"
   questions ||--o{ quiz_questions : "version de question"
-  questions ||--o{ answers : "options figées ; corrigé protégé"
+  questions ||--o{ questions : "lineage_id / derived_from_id"
+  questions ||--o{ answers : "options figées, corrigé protégé (RESTRICT)"
   questions ||--o{ question_safety_retractions : "NOUVEAU"
-  enrollments ||--o{ exam_attempts : "enrollment_id (ajouté)"
-  quiz_versions ||--o{ exam_attempts : "quiz_version_id (ajouté)"
-  exam_attempts ||--o{ attempt_responses : "gelées après soumission"
+  enrollments ||--o{ exam_attempts : "RESTRICT"
+  quiz_versions ||--o{ exam_attempts : "RESTRICT"
+  exam_attempts ||--o{ attempt_responses : "RESTRICT, gelées"
   exam_attempts ||--o{ attempt_status_events : "NOUVEAU, ajout seul"
-  exam_attempts ||..o{ competency_assessments : "preuve théorique calculée"
+  exam_attempts ||--o{ competency_evidence : "FACULTATIF (Q-C1)"
+  competency_evidence }o--|| competency_assessments : "indicateur dérivé"
 ```
 
-## 5. Invariants SQL visés (2.3.1)
+## 5. Représentation exacte des scores
 
-1. Une version de question ou de quiz `approved`/`published` est **immuable** (contenu, options, corrigé,
-   barème, politique) ; empreinte SHA-256 ; relecteur ≠ auteur ; publication ⇒ prochaine révision datée.
-2. Une version de module ne cite que des versions de quiz **approuvées** dont toutes les versions de question
-   sont approuvées ; pour un programme médical, chaque question cite une source **active et vérifiée**.
-3. Une version de question ou de quiz n'est archivable que si **aucune** édition publiée ne la cite
-   (fonctions `nl_*_in_published_release`, comme 0006).
-4. Une tentative cite une inscription **active** de l'apprenant, une édition et une version de quiz **citée par
-   cette édition** ; une seule tentative `in_progress` par (inscription, version de quiz).
-5. Transitions de tentative contrôlées (garde, journal en ajout seul) ; tentative soumise/notée/expirée/annulée
-   **immuable** ; réponses gelées après soumission.
-6. Score calculé **uniquement** par une fonction SECURITY DEFINER ; `nl_api` n'écrit jamais `score_*`,
-   `passed`, `points_awarded`, `is_correct`.
-7. `nl_api` ne lit jamais les colonnes de corrigé (`answers.is_correct`, `match_key`, `correct_order`,
-   `feedback_i18n`, `questions.explanation_i18n`) : privilèges de colonne ; restitution par fonction après
-   soumission selon la politique.
-8. `competency_assessments.level = 'verified_in_practice'` **impossible** depuis une évaluation (déclencheur
-   d'origine) ; un quiz ne produit au plus que `theory_proficient`.
-9. Suppressions : aucune ; tentatives et réponses conservées (RESTRICT), rétention à définir (AIPD, L5).
+- Points par question : `numeric(6,2)` (centièmes entiers).
+- Association : au plus **8 éléments gauches** ; tout dénominateur `n` divise 840 (PPCM de 1 à 8).
+- Unité interne : **1/84 000 de point** (centième × 840). Le score de chaque question vaut
+  `points_centièmes × 840 × bonnes / n`, **entier exact** ; la somme `score_units` aussi.
+- Réussite : `score_units × 100 ≥ pass_mark_centièmes × max_units` en **entiers** (aucune division, aucun flottant).
+- Affichage (`score_points`, `score_pct`) : **troncature à deux décimales** (arrondi vers zéro), § 4 de
+  PHASE2.3-ARCHITECTURE.
+
+## 6. Invariants SQL visés (2.3.1)
+
+1. Version de question ou de quiz `approved`/`published` **immuable** (contenu, options, corrigé, barème,
+   politique) ; empreinte SHA-256 ; relecteur ≠ auteur ; publication ⇒ prochaine révision datée.
+2. Une version de module ne cite que des versions de quiz approuvées, composées de versions de question
+   approuvées ; programme médical ⇒ chaque question cite une source **active et vérifiée**.
+3. Archivage interdit si une édition publiée cite la version (`nl:in_use`, comme 0006).
+4. Tentative : inscription **active** de l'apprenant, édition et version de quiz **citée** par l'édition ; une
+   seule tentative `in_progress` par (inscription, version de quiz) (index unique partiel).
+5. Transitions contrôlées, journal en ajout seul ; tentative close **immuable** ; réponses gelées.
+6. Score, réussite, `points_awarded`, `is_correct` écrits **uniquement** par la fonction de notation.
+7. `nl_api` **ne peut pas lire** les colonnes de corrigé : `REVOKE SELECT ON TABLE` puis `GRANT SELECT (colonnes
+   autorisées)` (une révocation de colonne seule serait **sans effet** face au droit de table de 0009).
+8. `verified_in_practice` impossible depuis une évaluation ; `theory_proficient` uniquement selon ADR-0015.
+9. Aucune cascade destructive sur l'historique d'évaluation : `user_id`, `quiz_id`, `attempt_id`, compétence →
+   **RESTRICT** ; suppression de compte = désactivation puis pseudonymisation (PHASE2.3-SECURITY § 6).

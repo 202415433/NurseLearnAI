@@ -1,30 +1,38 @@
 # ADR-0013 — Tentatives et notation déterministe côté serveur
 
-**Statut** : **proposé** (2026-11-29). Aucune mise en œuvre.
+**Statut** : **proposé** (2026-11-29). Q-P1 à Q-P4 et Q-A1 **tranchées** le 2026-11-29 ; l'ADR reste « proposé »
+tant que Q-A2 et Q-D3 ne sont pas approuvées. Aucune mise en œuvre.
 
 ## Contexte
 
 `exam_attempts` / `attempt_responses` (Phase 1) n'ont ni inscription, ni édition, ni version de quiz, ni
-idempotence, ni garde de transition ; `ON DELETE CASCADE` détruirait l'historique.
+idempotence, ni garde de transition ; leurs cascades détruiraient l'historique.
 
 ## Décision proposée
 
-1. Réutiliser `exam_attempts` (ajout `enrollment_id`, `release_id`, `quiz_version_id`, `attempt_no`,
-   `client_request_id`, `grading_rule`, `voided_reason`) et `attempt_responses` ; journal en ajout seul
-   `attempt_status_events` ; clés étrangères en RESTRICT.
-2. États conservés : `in_progress`, `submitted`, `graded`, `expired`, `voided` (« annulée » à l'écran).
-3. Une seule tentative `in_progress` par (inscription, version de quiz) ; soumission sous verrou, idempotente.
-4. Notation **uniquement** par une fonction SQL SECURITY DEFINER, arithmétique `numeric` exacte, réussite par
-   comparaison exacte avant arrondi d'affichage, reproductible depuis `form_snapshot`.
-5. Temps, expiration et score décidés par le serveur ; le navigateur n'est jamais source de vérité.
-6. Révocation/suspension d'inscription ou retrait d'édition : tentatives en cours annulées ; historique noté
-   conservé.
+1. Réutiliser `exam_attempts` et `attempt_responses` (colonnes ajoutées, clés en RESTRICT) ; journal
+   `attempt_status_events` en ajout seul.
+2. États : `in_progress`, `submitted`, `graded`, `expired`, `voided` (« annulée », Q-A1).
+3. Une seule tentative `in_progress` par (inscription, version de quiz) ; reprise tant qu'elle est valide ;
+   soumission définitive, verrouillée, idempotente.
+4. **Quota** : 3 par défaut ; une tentative compte **dès sa création** ; seules les annulations pour sécurité,
+   suspension/révocation ou incident technique confirmé (décision tracée d'un gestionnaire) sont non imputables ;
+   l'apprenant ne peut déclencher aucun motif non imputable.
+5. **Notation** par fonction SQL SECURITY DEFINER uniquement, sur les réponses enregistrées d'une tentative
+   autorisée (aucune notation « à blanc ») :
+   - QCU, Vrai/Faux : tout ou rien ; QCM : ensemble choisi **exactement** égal à l'ensemble attendu, sans
+     pénalité ni crédit partiel (Q-P2) ;
+   - Association : `points × bonnes paires / éléments gauches`, plafonné, doublons et éléments invalides refusés
+     (Q-P3) ;
+   - arithmétique entière exacte (unité 1/84 000 de point, ≤ 8 éléments gauches) ; réussite par comparaison
+     exacte avant arrondi ; affichage tronqué à deux décimales (Q-P4) ; seuil 80 % par défaut, non
+     réglementaire (Q-P1).
+6. Temps, expiration et score décidés par le serveur ; durée maximale désactivée par défaut.
 
 ## Points ouverts
 
-Seuil par défaut (80 % proposé vs 70 % du schéma), règle QCM, règle d'association, notation à l'expiration,
-mode d'arrondi.
+Q-A2 (notation des tentatives expirées), Q-D3.
 
 ## Conséquences
 
-L'API ne calcule pas le score ; tests de concurrence à deux connexions obligatoires.
+L'API ne calcule aucun score ; tests de concurrence à deux connexions et tests de propriétés obligatoires.
