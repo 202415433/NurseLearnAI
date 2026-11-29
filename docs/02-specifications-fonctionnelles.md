@@ -42,7 +42,7 @@
 
 | ID | Exigence | Critères d'acceptation | Phase |
 |---|---|---|---|
-| F3.1 | Formats de questions | Choix unique, vrai/faux, choix multiples, réponse courte, association, remise en ordre, identification anatomique, étude de cas | 2 (4 premiers), 4 (autres) |
+| F3.1 | Formats de questions | Choix unique, vrai/faux, choix multiples, association, réponse courte, remise en ordre, identification anatomique, étude de cas | 2 (choix unique, choix multiples, vrai/faux, association) ; réponse courte : **reportée** à un lot ultérieur, avec la correction manuelle F3.6 ; 4 (autres). *Modifié le 2026-11-29 (arbitrage Q-F1, voir ci-dessous)* |
 | F3.2 | Correction détaillée | Chaque question a une explication obligatoire et, si possible, une référence | 2 |
 | F3.3 | Quiz de leçon et de module | Seuil de réussite configurable ; tentatives illimitées en entraînement | 2 |
 | F3.4 | Examens chronométrés et blancs | Minuterie côté serveur ; soumission automatique à l'expiration ; tirage selon un plan (spécialité, niveau, compétence, difficulté) | 4 |
@@ -50,6 +50,12 @@
 | F3.6 | Correction manuelle | Réponses courtes et ECOS corrigées par un formateur avec barème | 4 |
 | F3.7 | Statistiques | Historique personnel ; indice de difficulté et de discrimination par question pour les formateurs | 4 |
 | F3.8 | ECOS / OSCE | Stations avec consigne, durée, grille d'observation ; volet virtuel + volet présentiel saisi par le formateur | 4 |
+
+> **Modification de F3.1 (arbitrage Q-F1 du 2026-11-29).** La Phase 2 retient le choix unique (QCU), les choix
+> multiples (QCM), le vrai/faux et l'**association** au lieu de la **réponse courte**. Motifs : notation
+> déterministe, reproductibilité, compatibilité multilingue FR/EN, réduction des ambiguïtés de saisie, absence
+> de correction par IA. La réponse courte **n'est pas supprimée** : elle est reportée à un lot ultérieur où elle
+> sera corrigée manuellement (F3.6). Voir [PHASE2.3-ARCHITECTURE](PHASE2.3-ARCHITECTURE.md) § 1 et § 3.
 
 ## F4 — Tuteur IA
 
