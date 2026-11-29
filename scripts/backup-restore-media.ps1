@@ -24,7 +24,8 @@
 #    nl:media:scan, messages en attente) sont conservées et vérifiées avant/après ;
 #  - reprise GARANTIE dans un bloc finally, même si la sauvegarde échoue, puis contrôle de l'état
 #    opérationnel (healthy, auto-vérification) ; -SimulateFailure provoque un échec volontaire APRÈS la mise
-#    en pause pour démontrer cette reprise.
+#    en pause pour démontrer cette reprise ;
+#  - un worker volontairement ARRÊTÉ avant la sauvegarde n'est jamais redémarré par elle (état initial relevé).
 # Limite (E3-3, conservé) : la pause du worker ne rend pas la sauvegarde globalement cohérente si l'API ou
 # d'autres services écrivent dans PostgreSQL ou RustFS pendant ce temps.
 # =============================================================================
@@ -65,10 +66,18 @@ function WorkerState { (docker compose --profile media ps -a --format '{{.State}
 # Pause du worker : plus aucune nouvelle analyse, analyses engagées terminées, aucune écriture en cours.
 function Suspend-Worker {
     $p = [ordered]@{ file_avant = QueueState }
-    $stop = (docker compose --profile media stop -t 300 media-worker 2>&1 | Out-String).Trim()
-    $p.arret_gracieux = ($LASTEXITCODE -eq 0)
-    $cid = (docker compose --profile media ps -a -q media-worker 2>$null | Out-String).Trim()
-    $p.code_de_sortie = (docker inspect -f "{{.State.ExitCode}}" $cid 2>$null | Out-String).Trim()
+    # État INITIAL : un worker volontairement arrêté avant la sauvegarde n'est ni « arrêté » ni redémarré par elle.
+    $p.etat_initial = WorkerState
+    $p.deja_arrete = -not ($p.etat_initial -match '^running')
+    if ($p.deja_arrete) {
+        $p.arret_gracieux = $true
+        $p.code_de_sortie = "0"
+    } else {
+        $stop = (docker compose --profile media stop -t 300 media-worker 2>&1 | Out-String).Trim()
+        $p.arret_gracieux = ($LASTEXITCODE -eq 0)
+        $cid = (docker compose --profile media ps -a -q media-worker 2>$null | Out-String).Trim()
+        $p.code_de_sortie = (docker inspect -f "{{.State.ExitCode}}" $cid 2>$null | Out-String).Trim()
+    }
     $p.etat = WorkerState
     $scanning = "?"; $sessions = "?"
     for ($i = 0; $i -lt 60; $i++) {
@@ -80,12 +89,23 @@ function Suspend-Worker {
     $p.analyses_en_cours = $scanning
     $p.sessions_worker_ouvertes = $sessions
     $p.file_pendant = QueueState
-    $p.ok = [bool]($p.arret_gracieux -and $p.etat -match '^exited' -and $p.code_de_sortie -eq "0" -and $scanning -eq "0" -and $sessions -eq "0")
+    $stopped = ($p.etat -notmatch '^running')
+    $p.ok = [bool]($p.arret_gracieux -and $stopped -and ($p.deja_arrete -or $p.code_de_sortie -eq "0") -and $scanning -eq "0" -and $sessions -eq "0")
     return $p
 }
 # Reprise : redémarrage, état healthy, auto-vérification (identité de service, signatures).
-function Resume-Worker {
+function Resume-Worker([bool]$wasStopped) {
     $r = [ordered]@{}
+    if ($wasStopped) {
+        # Arrêté AVANT la sauvegarde (choix de l'exploitant) : il le reste ; rien n'est redémarré.
+        $r.non_redemarre = $true
+        $r.etat = WorkerState
+        $r.auto_verification = $null
+        $r.file_apres = QueueState
+        $r.ok = [bool]($r.etat -notmatch '^running')
+        return $r
+    }
+    $r.non_redemarre = $false
     docker compose --profile media start media-worker 2>&1 | Out-Null
     $h = ""
     for ($i = 0; $i -lt 60; $i++) { $h = WorkerState; if ($h -match '^running/healthy') { break }; Start-Sleep -Seconds 5 }
@@ -206,6 +226,9 @@ if (-not $lock) {
 }
 $result.sauvegarde_concurrente_refusee = $false
 $ok = $false
+# État du worker relevé AVANT toute action : la reprise n'agit que sur un worker que cette procédure a arrêté.
+$workerInitial = WorkerState
+$workerWasStopped = ($workerInitial -notmatch '^running')
 try {
     $result.worker_pause = Suspend-Worker
     if (-not $result.worker_pause.ok) { throw "worker non suspendu proprement (analyses ou écritures en cours)" }
@@ -217,7 +240,8 @@ catch {
     $ok = $false
 }
 finally {
-    $result.worker_reprise = Resume-Worker
+    # Ne relance le worker que si CETTE procédure l'a arrêté (pas s'il était déjà arrêté, ni si la pause n'a pas eu lieu).
+    $result.worker_reprise = Resume-Worker $workerWasStopped
     $result.taches_redis_conservees = [bool]($result.worker_pause -and $result.worker_pause.file_avant -eq $result.worker_pause.file_pendant)
     $lock.Close()
     $ok = [bool]($ok -and $result.worker_pause.ok -and $result.worker_reprise.ok -and $result.taches_redis_conservees)

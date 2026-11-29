@@ -366,6 +366,30 @@ dans 2.2.3-c/2.2.3-d/R3 et dans la suite complète de la 2.2.4 (488 tests, 0 ign
 programme publié dans la base de développement, pilote PAB en brouillon) ; il s'exécute en CI, et les parcours
 2.2.4 02, 05 et 06 couvrent catalogue → formation sur un programme fictif réellement publié puis archivé.
 
+**Audit avant push (29/11, base `f0bee04`)**
+- Git : branche `phase-2.2.4-enrollment-learning-journey`, 15 commits au-dessus de `origin/main` = `529946a`
+  (ancêtre direct, aucune divergence), copie propre, aucun verrou, branche absente d'`origin`.
+- `bcd0cba..f0bee04` : seule `docs/VALIDATION-PHASE2.2.4.md` a changé (+24/−2) — les résultats du 9e passage
+  s'appliquent donc à `f0bee04`.
+- Secrets : aucun motif de clé, jeton, mot de passe littéral ni chaîne à forte entropie dans les 15 commits ;
+  aucun `.env`, journal, sauvegarde, capture ou fichier temporaire versionné (`.gitignore` : `.env*`, `*.log`,
+  `backups/`, `docs/validation-logs/*.json`, `captures-*`) ; seules adresses : `…@example.test`.
+- Migrations : seules 0011 et 0012 ajoutées ; 13 fonctions SECURITY DEFINER, toutes propriété de `nl_owner`,
+  `search_path` fixé, non exécutables par PUBLIC ; 0012 n'accorde à `nl_api` que EXECUTE sur ses 5 fonctions et
+  SELECT sur ses 3 tables ; aucune écriture de `nl_api` sur les tables d'inscription et de progression. Les
+  droits d'écriture de `nl_api` sur `lesson_versions` et `program_releases` sont ceux de D14 (0009, workflow
+  éditorial gardé par déclencheurs), inchangés. Les fonctions d'aide de 0012 (`nl_learning_access`,
+  `nl_user_is_active_member`, `nl_jurisdiction_within`, `nl_enrollment_jurisdiction_ok`,
+  `nl_release_is_retracted`, `nl_enrollment_completion`) sont SECURITY INVOKER et restent exécutables par
+  PUBLIC comme les fonctions d'aide antérieures : elles s'exécutent avec les droits de l'appelant, sans
+  élévation. Le retour arrière de 0012 refuse de s'exécuter si des données 0012 existent (test dédié).
+- **Constat corrigé (mission 6)** : `backup-restore-media.ps1` redémarrait dans son bloc `finally` un worker
+  qui était déjà arrêté AVANT la sauvegarde. Correction : l'état initial est relevé avant toute action ; un
+  worker déjà arrêté n'est ni arrêté ni redémarré (`deja_arrete`, `non_redemarre`). Revalidation ciblée :
+  `scripts/validate-backup-worker-2.2.4.ps1` (T1 échec volontaire et reprise, T2 worker arrêté avant non
+  redémarré, T3 sauvegarde concurrente refusée, T4 sauvegarde réelle et restauration isolée conformes) ;
+  contrôle ajouté à la 2.2.4 : `sauvegarde_worker_arrete_non_redemarre`. *Résultat sur le poste : à consigner.*
+
 **Archivage des versions indépendantes (mission 7, 28/11)** : les versions de modules et de leçons sont
 indépendantes des programmes (0006). La requête d'archivage des reliquats fictifs exclut désormais
 explicitement toute version encore citée par une édition publiée de n'importe quel programme (la base refusait

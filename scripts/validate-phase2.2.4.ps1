@@ -195,6 +195,17 @@ powershell -ExecutionPolicy Bypass -File "$root\scripts\backup-restore-media.ps1
 $sf = Get-ChildItem "$logDir\backup-restore-*.json" -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -ge $bkStart } | Sort-Object LastWriteTime | Select-Object -Last 1
 $sfr = if ($sf) { try { Get-Content $sf.FullName -Raw -Encoding UTF8 | ConvertFrom-Json } catch { $null } } else { $null }
 Result "sauvegarde_echec_volontaire_worker_repris" ([bool]($sfr -and $sfr.echec_simule -and -not $sfr.ok -and $sfr.worker_pause.ok -and $sfr.worker_reprise.ok -and $sfr.taches_redis_conservees -and -not $sfr.backup)) "pause=$($sfr.worker_pause.ok) (code $($sfr.worker_pause.code_de_sortie), analyses $($sfr.worker_pause.analyses_en_cours), sessions $($sfr.worker_pause.sessions_worker_ouvertes)) ; reprise=$($sfr.worker_reprise.etat) auto-vérification=$($sfr.worker_reprise.auto_verification) ; Redis $($sfr.worker_pause.file_avant) -> $($sfr.worker_reprise.file_apres)"
+# Un worker volontairement arrêté AVANT la sauvegarde n'est jamais redémarré par elle (audit avant push, 29/11).
+docker compose --profile media stop -t 300 media-worker 2>&1 | Out-Null
+$wsBefore = (docker compose --profile media ps -a --format '{{.State}}/{{.Health}}' media-worker 2>$null | Out-String).Trim()
+$bkStart = Get-Date
+powershell -ExecutionPolicy Bypass -File "$root\scripts\backup-restore-media.ps1" -SimulateFailure 2>&1 | Out-Null
+$ws = Get-ChildItem "$logDir\backup-restore-*.json" -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -ge $bkStart } | Sort-Object LastWriteTime | Select-Object -Last 1
+$wsr = if ($ws) { try { Get-Content $ws.FullName -Raw -Encoding UTF8 | ConvertFrom-Json } catch { $null } } else { $null }
+$wsAfter = (docker compose --profile media ps -a --format '{{.State}}/{{.Health}}' media-worker 2>$null | Out-String).Trim()
+docker compose --profile media start media-worker 2>&1 | Out-Null   # relancé par la validation, qui l'avait arrêté
+$wsBack = ""; for ($i = 0; $i -lt 60; $i++) { $wsBack = (docker compose --profile media ps --format '{{.State}}/{{.Health}}' media-worker 2>$null | Out-String).Trim(); if ($wsBack -match '^running/healthy') { break }; Start-Sleep -Seconds 5 }
+Result "sauvegarde_worker_arrete_non_redemarre" ([bool]($wsBefore -notmatch '^running' -and $wsr -and $wsr.worker_pause.deja_arrete -and $wsr.worker_reprise.non_redemarre -and $wsAfter -notmatch '^running' -and $wsBack -match '^running/healthy')) "avant=$wsBefore ; après la procédure=$wsAfter ; relancé ensuite par la validation=$wsBack"
 $lockPath = Join-Path $root "backups\.sauvegarde.lock"
 $held = $null
 try { $held = [System.IO.File]::Open($lockPath, [System.IO.FileMode]::OpenOrCreate, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None) } catch { $held = $null }
