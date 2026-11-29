@@ -388,7 +388,14 @@ programme publié dans la base de développement, pilote PAB en brouillon) ; il 
   worker déjà arrêté n'est ni arrêté ni redémarré (`deja_arrete`, `non_redemarre`). Revalidation ciblée :
   `scripts/validate-backup-worker-2.2.4.ps1` (T1 échec volontaire et reprise, T2 worker arrêté avant non
   redémarré, T3 sauvegarde concurrente refusée, T4 sauvegarde réelle et restauration isolée conformes) ;
-  contrôle ajouté à la 2.2.4 : `sauvegarde_worker_arrete_non_redemarre`. *Résultat sur le poste : à consigner.*
+  contrôle ajouté à la 2.2.4 : `sauvegarde_worker_arrete_non_redemarre`. **Résultat sur le poste (28/11 23 h 55,
+  `8a41cc4`) : 8/8** — T1 pause (code 0) puis reprise healthy, Redis 168/0 conservé ; T2 worker arrêté avant :
+  ni arrêté ni redémarré par la procédure, relancé ensuite par le script de test ; T3 refus code 3, worker non
+  interrompu ; T4 sauvegarde réelle (code 0), restauration isolée conforme, base de travail inchangée, volumes
+  inchangés, worker repris (0 analyse, 0 session pendant la pause). Contrôle préalable de 23 h 15 : 24/25, la
+  mémoire disponible (1,8 Go pour 2 Go) restant sous la marge ; test ciblé exécuté sans erreur d'infrastructure.
+  Le contrôle `sauvegarde_worker_arrete_non_redemarre` de `validate-phase2.2.4.ps1` sera exercé au prochain
+  passage complet ; la même vérification est faite par T2.
 
 **Archivage des versions indépendantes (mission 7, 28/11)** : les versions de modules et de leçons sont
 indépendantes des programmes (0006). La requête d'archivage des reliquats fictifs exclut désormais
