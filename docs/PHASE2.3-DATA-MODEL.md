@@ -64,7 +64,8 @@ cascades destructives — ce qui est une évolution par nouvelle migration, pas 
 | Preuves de compétence | **option A** : `competency_evidence` (ajout seul : apprenant, compétence, tentative, version de quiz, versions de question, juridiction, version du référentiel, résultat) ; **option B** : `competency_assessments.evidence` jsonb seulement | **décision Q-C1** (option A recommandée) |
 | Examens, simulations, cartes | inchangés, hors périmètre | — |
 
-Bilan : **4 nouvelles tables**, plus **1 facultative** (`competency_evidence`, Q-C1). Aucune table Phase 1 n'est
+Bilan : **4 nouvelles tables** dans 0013 (79 → **83** tables), **84** si `question_objectives` est approuvée
+(Q-V1b) ; `competency_evidence` (Q-C1) en 2.3.5. Aucune table Phase 1 n'est
 dupliquée. Alternative écartée (Q-D3, en attente) : tables parallèles `question_versions`/`quiz_version_options`.
 
 ### 3.1 Filiation des versions d'une même question
@@ -140,13 +141,15 @@ erDiagram
 
 ## 5. Représentation exacte des scores
 
-- Points par question : `numeric(6,2)` (centièmes entiers).
-- Association : au plus **8 éléments gauches** ; tout dénominateur `n` divise 840 (PPCM de 1 à 8).
-- Unité interne : **1/84 000 de point** (centième × 840). Le score de chaque question vaut
-  `points_centièmes × 840 × bonnes / n`, **entier exact** ; la somme `score_units` aussi.
-- Réussite : `score_units × 100 ≥ pass_mark_centièmes × max_units` en **entiers** (aucune division, aucun flottant).
-- Affichage (`score_points`, `score_pct`) : **troncature à deux décimales** (arrondi vers zéro), § 4 de
-  PHASE2.3-ARCHITECTURE.
+Définition normative : [ADR-0013 § « Unités et formule de réussite »](adr/0013-tentatives-et-notation-deterministe.md).
+
+- `p` = points en centièmes (1 à 999 999) ; `n` ≤ 8 éléments ; unité interne 1/84 000 de point (840 = PPCM de 1 à 8).
+- Score d'une question : `p × (840 / n) × k` en **bigint** (`840 / n` : division entière exacte).
+- `s` = seuil en centièmes de pour cent (80,00 % ⇒ 8 000 ; 1 ≤ `s` ≤ 10 000).
+- Réussite : `max_units > 0` et `score_units × 10 000 ≥ s × max_units` (entiers ; **corrigé le 2026-11-29**, la
+  version précédente multipliait par 100 à tort).
+- Au plus 200 questions par version ⇒ produits ≤ 1,7 × 10¹⁵, sans dépassement de `bigint`.
+- Affichage : `floor(score_units × 10 000 / max_units)` centièmes de pour cent, deux décimales (troncature).
 
 ## 6. Invariants SQL visés (2.3.1)
 

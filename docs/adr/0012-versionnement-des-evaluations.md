@@ -1,7 +1,9 @@
 # ADR-0012 — Versionnement des évaluations par édition
 
-**Statut** : **proposé** (2026-11-29). Orientation acceptée sous réserve le 2026-11-29 ; reste « proposé » tant
-que les décisions bloquantes (Q-D3, Q-E1) ne sont pas explicitement approuvées. Aucune mise en œuvre.
+**Statut** : **approuvé sous réserve** par le porteur de projet le 2026-11-29, sous réserve d'intégrer Q-D3, Q-E1
+et Q-V1 (approuvées le même jour, Q-V1 sous conditions). Elles sont **intégrées dans la présente révision** ;
+l'approbation devient définitive lorsque le porteur confirme cette intégration. Q-V1b (lien question → objectif)
+reste à approuver. Aucune mise en œuvre à ce jour.
 Prolonge [ADR-0009](0009-editions-figees-et-workflow-editorial.md) et [ADR-0010](0010-versions-de-modules-par-edition.md).
 
 ## Contexte
@@ -23,20 +25,35 @@ non reliées aux éditions, vides et non exposées.
 5. **`module_version_quizzes`** : une version de module cite des versions de quiz (`required` facultatif, faux
    par défaut). Changer un quiz exige une nouvelle version de module et une nouvelle édition ; les éditions
    publiées et les inscriptions terminées ne sont jamais modifiées ni rouvertes.
-6. Workflow `draft → medical_review → approved → published → archived` ; archivage interdit si une édition
-   publiée cite la version.
-7. **`question_safety_retractions`** (ajout seul) : exclusion des nouvelles tentatives ; neutralisation dans les
-   tentatives en cours ; annulation non imputable sous `min_valid_questions` ; tentatives notées immuables et
-   signalées « non fiables » (signal dérivé).
+6. Workflow `draft → medical_review → approved → published → archived` (Q-E1) ; aucune auto-approbation ; archivage
+   interdit si une édition publiée cite la version.
+6bis. **Brouillon ≠ version figée** : seule une version `draft` est modifiable (par son auteur, `content:create`) ;
+   dès `medical_review`, le contenu est gelé pour la relecture ; dès `approved`, la version est **immuable**
+   (question, options, corrigé, points, politique) — toute correction crée une nouvelle version `draft` de la même
+   lignée. `published` signifie « citée par au moins une édition publiée » (même sens qu'ADR-0010).
+6ter. **Versions partagées** : une version de question peut figurer dans plusieurs versions de quiz, une version de
+   quiz dans plusieurs versions de module, une version de module dans plusieurs éditions. Comme elles sont immuables
+   dès l'approbation, aucune édition ne peut être modifiée par une autre ; l'archivage est refusé tant qu'**une
+   seule** édition publiée les cite (`nl:in_use`).
+7. **`question_safety_retractions`** (ajout seul, Q-V1) : exclusion des nouvelles tentatives ; neutralisation dans
+   les tentatives en cours (points retirés du numérateur et du dénominateur) ; annulation non imputable si le minimum
+   de questions valides (`min_valid_questions`, défaut `min(5, nombre de questions)`, figé) ou la couverture des
+   objectifs essentiels n'est plus assurée ; jamais de réussite avec un dénominateur nul ; tentatives notées
+   immuables et signalées « non fiables » (signal dérivé), exclues des calculs futurs.
 8. `form_snapshot` = formulaire apprenant **sans corrigé** ; aucun instantané interne de notation (le corrigé vit
    dans les options immuables de la version).
 
 ## Alternatives
 
-- Tables parallèles `question_versions` / options versionnées : écartée provisoirement (redondance) — Q-D3.
+- Tables parallèles `question_versions` / options versionnées : **écartée** (Q-D3 approuvée : réutilisation de
+  `questions` et `answers` ; chaque version porte filiation, numéro, juridiction, traductions, options propres,
+  empreinte et protection après publication).
 - Versionnement par manifeste JSON : écartée (ADR-0010).
 
 ## Conséquences
 
-Migration additive vérifiant que les tables Phase 1 sont vides ; contraintes de statut et PK remplacées par une
-nouvelle migration (aucune réécriture de 0001–0012) ; 4 nouvelles tables (+ 1 facultative, Q-C1).
+Migration additive qui **s'arrête** si une des douze tables d'évaluation et de compétences contient une ligne
+(aucune suppression automatique ; stratégie de conservation présentée au porteur) ; contraintes de statut et PK remplacées par une
+nouvelle migration (aucune réécriture de 0001–0012) ; 4 nouvelles tables dans 0013 (83 tables), 5 si Q-V1b option (a) est approuvée (84) ; `competency_evidence`
+(Q-C1) relève d'une migration de 2.3.5. Juridiction des
+questions contrôlée à la validation d'édition comme pour les versions de leçon (0006).
