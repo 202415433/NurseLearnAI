@@ -397,6 +397,15 @@ programme publié dans la base de développement, pilote PAB en brouillon) ; il 
   Le contrôle `sauvegarde_worker_arrete_non_redemarre` de `validate-phase2.2.4.ps1` sera exercé au prochain
   passage complet ; la même vérification est faite par T2.
 
+**CI GitHub, PR #22 (29/11)** — 1re exécution (`8367b79`) : 7 jobs sur 8 réussis, dont `media-e2e` (24/24
+parcours médias et **22/22 parcours apprenant** exécutés, 0 ignoré, 0 instable ; EICAR détecté ; signatures
+daily 28195 chargées et fraîches). Échec du job « Schéma PostgreSQL + règles métier » : erreur de
+**configuration CI** (et non du produit) — le job n'installait que pytest, alors que les nouveaux tests
+`test_e1_1_attach_lock.py` et `test_enrollments_learning_journey.py` ouvrent des connexions concurrentes avec
+psycopg (`ModuleNotFoundError: psycopg`). Correction : `psycopg[binary]` (même contrainte que l'API) ajouté à
+l'installation du job ; aucun test désactivé ni modifié. Les résultats Windows restent applicables (seul le
+fichier de CI change).
+
 **Archivage des versions indépendantes (mission 7, 28/11)** : les versions de modules et de leçons sont
 indépendantes des programmes (0006). La requête d'archivage des reliquats fictifs exclut désormais
 explicitement toute version encore citée par une édition publiée de n'importe quel programme (la base refusait
