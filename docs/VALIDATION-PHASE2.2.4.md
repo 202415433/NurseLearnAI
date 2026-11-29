@@ -178,7 +178,7 @@ antérieur à 2.2.4, présent sur toutes les pages, sans effet en production.
 
 **Windows** : `scripts\validate-phase2.2.4.ps1` (non-régression complète 2.2.3-e e3 → 1.2, migrations,
 services, pytest complets sur la pile réelle — RustFS et ClamAV **réels** —, Ruff, mypy, Web, 22 parcours,
-intégrité) — deux passages le 25/11 ont révélé les constats ci-dessous ; passage complet **à refaire**.
+intégrité) — **9e passage du 28/11 : 76/76, non-régression intégrale réussie** (détail ci-dessous).
 
 Constats des passages Windows (25/11) et corrections :
 
@@ -334,7 +334,11 @@ restauration isolée elles-mêmes sont conformes. Corrections (décision du 28/1
    métadonnées conservés (empreinte, clé, inventaire RustFS), historique antivirus inchangé, plus jamais
    sélectionnés pour réanalyse, anomalie close (aucun compte rendu pendant trois cycles). Vérifié en local sur
    deux médias de test (refus sur provenance non conforme, puis révocation conforme, refus d'une seconde
-   exécution). *Résultat sur le poste : à consigner.*
+   exécution). **Résultat sur le poste (28/11 21 h 05) : 13/13** — les 8 médias identifiés et conformes
+   (2 de l'établissement fictif E2E B, 6 contenus publics fictifs ; 6 tentatives et 6 refus chacun), révoqués,
+   justification enregistrée, époque d'accès incrémentée, fichiers et métadonnées conservés (RustFS 115/95
+   avant = après), historique antivirus inchangé, plus jamais réanalysés, anomalie close (0 compte rendu entre
+   02:15:48 et 02:18:25 UTC), worker sain.
 2. **Quiescence du worker pendant la sauvegarde** — `scripts/backup-restore-media.ps1` : verrou exclusif
    (sauvegardes concurrentes refusées, code 3) ; arrêt GRACIEUX du worker (SIGTERM, analyse en cours terminée,
    jusqu'à 300 s ; ClamAV non touché) ; attente d'aucun média « scanning » et d'aucune session
@@ -343,6 +347,24 @@ restauration isolée elles-mêmes sont conformes. Corrections (décision du 28/1
    2.2.3-e `worker_suspendu_puis_repris`, `taches_redis_conservees` ; 2.2.4
    `sauvegarde_echec_volontaire_worker_repris` (`-SimulateFailure`) et `sauvegarde_concurrente_refusee`.
    L'arrêt gracieux du worker par SIGTERM a été vérifié en local (arrêt en 3 s). Le risque **E3-3 reste ouvert**.
+
+**9e passage (28/11, 21 h 19, `bcd0cba`) : 76/76 contrôles 2.2.4, 0 échec ; non-régression intégrale
+réussie** (2.2.3-e e3 : 85/85 ; 2.2.3-d, R3, D14, 2.2.3-c, 2.2.3-b, 2.2.3-a, 2.2.2-c/b/a, 2.2.1, 2.1, 1.2 : 0 échec).
+Signatures daily 28195 (publiées le 28/11 21:42 UTC ; 5,3 h au contrôle ClamAV de la 2.2.4), chargées = disque.
+Sauvegarde : pause du worker (arrêt gracieux, code 0, 0 analyse, 0 session), reprise healthy après échec
+volontaire, tâches Redis conservées (flux 161, 0 en attente), sauvegarde concurrente refusée (code 3, worker
+non interrompu). pytest 488 (0 ignoré), Vitest 78, 22/22 parcours apprenant, 24/24 parcours médias, EICAR
+détecté par le vrai ClamAV, sauvegarde et restauration isolée conformes, aucune perte de données.
+**Écart de procédure à signaler** : ce passage a été lancé alors que le contrôle préalable du 28/11 21 h 18
+bloquait sur la mémoire (1,0 Go disponible pour 2 Go exigés ; Edge rouvert, 1,69 Go) ; les 24 autres
+conditions étaient réunies. Mémoire mesurée pendant le passage : 1,0 à 1,7 Go disponibles, engagement
+30,9–31,8 / 44,7 Go, WSL2 2,2 à 5,1 Go ; aucune interruption du moteur Docker, aucune erreur d'infrastructure.
+Tests ignorés : dans la seule chaîne 1.2, 59 tests pytest de médias exigeant ClamAV/S3 réels (rattachement,
+diffusion, analyse) sont ignorés par conception ; leurs équivalents OBLIGATOIRES s'exécutent sur la pile réelle
+dans 2.2.3-c/2.2.3-d/R3 et dans la suite complète de la 2.2.4 (488 tests, 0 ignoré). Le parcours Playwright 1.2
+« programme publié : catalogue puis détail (données de démonstration CI) » est ignoré sur le poste (aucun
+programme publié dans la base de développement, pilote PAB en brouillon) ; il s'exécute en CI, et les parcours
+2.2.4 02, 05 et 06 couvrent catalogue → formation sur un programme fictif réellement publié puis archivé.
 
 **Archivage des versions indépendantes (mission 7, 28/11)** : les versions de modules et de leçons sont
 indépendantes des programmes (0006). La requête d'archivage des reliquats fictifs exclut désormais
