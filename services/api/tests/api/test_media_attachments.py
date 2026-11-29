@@ -38,6 +38,7 @@ from test_media_delivery import (  # noqa: F401 - fixtures partagées
     big_mp4,
     clean_media,
     delivery_client,
+    enroll,
     publish_with_media,
     reader_creds,
     worker,
@@ -148,13 +149,14 @@ def test_frozen_versions_and_published_editions_are_never_modified(
 ) -> None:
     image = clean_media(api, worker, w.author, "image", "image/png", png(with_metadata=False, size=(10, 10)))
     extra = clean_media(api, worker, w.author, "image", "image/png", png(with_metadata=False, size=(11, 10)))
-    release, lv, _ = publish_with_media(api, w, sync_engine, w.author, [image])
+    release, lv, program = publish_with_media(api, w, sync_engine, w.author, [image])
     for r in (put(api, w.author, lv, extra), api.delete(f"{E}/lesson-versions/{lv}/media/{image}", headers=w.author.h)):
         assert r.status_code == 409 and code(r) == "not_draft", r.text
     listing = ok(api.get(f"{E}/lesson-versions/{lv}/media", headers=w.author.h))
     assert listing["editable"] is False and [x["media_id"] for x in listing["items"]] == [image]
     # Le média rattaché par l'API est diffusé dans l'édition publiée ; le média non rattaché ne l'est pas.
     learner = account(api, sync_engine)
+    enroll(api, learner, program)  # 2.2.4 : la diffusion exige une inscription
     with delivery_client(reader_creds) as c:
         url = f"{D}/{{}}/content?release={release}&lesson_version={lv}"
         assert c.get(url.format(image), headers=learner.h).status_code == 200

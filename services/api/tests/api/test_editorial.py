@@ -320,8 +320,10 @@ def test_route_inventory_and_no_direct_publication(api: TestClient) -> None:
         (m.upper(), p) for p, item in paths.items() if p.startswith(E) and not p.startswith(f"{E}/media") for m in item
     ]
     # 37 en 2.2.2-b ; 2.2.3-e ajoute le rattachement des médias aux leçons (liste, rattacher, détacher)
-    # et la lecture des quotas de stockage (E2).
-    assert len(ops) == 41
+    # et la lecture des quotas de stockage (E2) ; 2.2.4 ajoute le retrait d'une édition pour raison de
+    # sécurité et la règle d'admissibilité juridictionnelle d'un programme.
+    assert len(ops) == 43
+    assert ("POST", f"{E}/releases/{{release_id}}/retract") in ops
     assert ("GET", f"{E}/quotas/media") in ops
     media_ops = sorted((m, p) for m, p in ops if "/lesson-versions/" in p and "/media" in p)
     assert media_ops == [

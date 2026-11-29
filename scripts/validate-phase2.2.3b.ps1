@@ -51,7 +51,7 @@ function Anon([string]$method, [string]$uri, [string]$body = $null) {
 Log "NurseLearn AI — validation étape 2.2.3-b — $(Get-Date -Format o)"
 $branch = git branch --show-current 2>$null
 Log "Git : $branch @ $(git rev-parse --short HEAD 2>$null)"
-Result "branche_phase_2_2_3b" ($branch -like "phase-2.2.3[b-z]*" -or $branch -like "security-*") $branch
+Result "branche_phase_2_2_3b" ($branch -like "phase-2.2.3[b-z]*" -or $branch -like "security-*" -or $branch -match '^phase-2\.2\.[4-9]') $branch
 $dirty = (git status --porcelain --untracked-files=no 2>$null | Where-Object { $_ -notmatch 'docs/validation-logs' }) -join " "
 Result "git_sans_modification_locale" ([string]::IsNullOrWhiteSpace($dirty)) $dirty
 # 2.2.3-b ne touche à AUCUNE migration : aucune différence sous database/ depuis la base de la branche.

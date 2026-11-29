@@ -78,6 +78,8 @@ MIGRATIONS = [
     "0008_media_scanner_role",
     "0009_postgres_role_separation",
     "0010_media_editorial_permissions",
+    "0011_media_attach_version_lock",
+    "0012_enrollment_learning_journey",
 ]
 
 

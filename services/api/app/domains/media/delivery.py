@@ -13,9 +13,11 @@ requête — y compris chaque requête `Range` — présente la session (Bearer)
    (sinon 403 pour l'apprenant, 404 hors portée pour l'aperçu : existence non révélée) ;
 4. média `clean`, ni supprimé ni purgé, clé saine posée, DERNIER verdict ClamAV traçable « clean »
    de la tentative courante et des mêmes octets (sinon 404) ;
-5. apprenant : édition EXPOSÉE par le catalogue (règle 2.2.2-c), version de leçon citée par cette
-   édition, média rattaché à cette version (ou sous-titres d'une vidéo rattachée), média public
-   (sinon 404) ;
+5. apprenant : autorisation pédagogique UNIQUE `nl_learning_access` (2.2.4, partagée avec l'API) —
+   inscription du titulaire à CETTE édition (active ou terminée), appartenance active, édition non
+   retirée, version de leçon citée par l'édition, prérequis — puis média rattaché à cette version (ou
+   sous-titres d'une vidéo rattachée), de la portée du programme (public, ou établissement de
+   l'inscription : correction D3-6) (sinon 404) ;
 6. objet sain présent et cohérent avec la base (taille, SHA-256 en métadonnée) (sinon 503) ;
 7. plage HTTP valide (sinon 416) ;
 8. pendant le flux : revérification périodique (session, état, époque `access_epoch`) ; un échec
@@ -45,7 +47,6 @@ from starlette.concurrency import run_in_threadpool
 from app.core.audit import audit
 from app.core.config import Settings
 from app.core.errors import problem_response
-from app.domains.catalog.editions import EXPOSABLE_SQL
 from app.domains.editorial.scope import can_read
 from app.domains.identity.deps import _bearer, client_ip, user_agent
 from app.domains.identity.sessions import AuthContext, authenticate
@@ -85,16 +86,20 @@ SELECT m.id, m.organization_id, m.kind, m.mime_type, m.byte_size, m.sha256, m.cl
   FROM media_assets m WHERE m.id = :id
 """.replace("@VERDICT@", VERDICT_OK)  # fragment statique du module
 
-# Apprenant : édition exposée, version de leçon citée par l'édition, média (ou vidéo sous-titrée) rattaché.
+# Apprenant (2.2.4) : politique pédagogique UNIQUE (nl_learning_access, la même que l'API), puis média (ou
+# vidéo sous-titrée) rattaché à la version citée, de la portée du programme de l'inscription.
 LEARNER_SQL = """
-WITH exposable AS (@EXPOSABLE@)
-SELECT EXISTS (SELECT 1 FROM exposable e WHERE e.release_id = :release)
-   AND EXISTS (SELECT 1 FROM nl_release_lessons(:release) x WHERE x.lesson_version_id = :lv)
-   AND (EXISTS (SELECT 1 FROM lesson_version_media a WHERE a.lesson_version_id = :lv AND a.media_id = :id)
+SELECT a.allowed AND a.reason = 'ok'
+   AND (EXISTS (SELECT 1 FROM lesson_version_media x WHERE x.lesson_version_id = :lv AND x.media_id = :id)
         OR (CAST(:captions_for AS uuid) IS NOT NULL
-            AND EXISTS (SELECT 1 FROM lesson_version_media a
-                         WHERE a.lesson_version_id = :lv AND a.media_id = CAST(:captions_for AS uuid))))
-""".replace("@EXPOSABLE@", EXPOSABLE_SQL)  # règle d'exposition du catalogue (2.2.2-c), statique
+            AND EXISTS (SELECT 1 FROM lesson_version_media x
+                         WHERE x.lesson_version_id = :lv AND x.media_id = CAST(:captions_for AS uuid))))
+   AND (CAST(:media_org AS uuid) IS NULL
+        OR EXISTS (SELECT 1 FROM enrollments e JOIN programs p ON p.id = e.program_id
+                    WHERE e.id = a.enrollment_id AND p.organization_id = CAST(:media_org AS uuid)
+                      AND e.organization_id = CAST(:media_org AS uuid)))
+  FROM nl_learning_access(:user, :release, :lv) a
+"""
 
 
 class DeliveryError(Exception):
@@ -152,7 +157,7 @@ async def authorize(db: AsyncSession, ctx: AuthContext, target: Target) -> Grant
         if not can_read(ctx, row["organization_id"]):
             raise _err(404, *NOT_FOUND)
     else:
-        if row["organization_id"] is not None:  # le catalogue n'expose que des contenus publics
+        if target.release_id is None or target.lesson_version_id is None:
             raise _err(404, *NOT_FOUND)
         linked = (
             await db.execute(
@@ -162,6 +167,8 @@ async def authorize(db: AsyncSession, ctx: AuthContext, target: Target) -> Grant
                     "lv": target.lesson_version_id,
                     "id": target.media_id,
                     "captions_for": str(row["captions_for"]) if row["kind"] == "captions" else None,
+                    "media_org": str(row["organization_id"]) if row["organization_id"] else None,
+                    "user": ctx.user_id,
                 },
             )
         ).scalar()

@@ -40,6 +40,8 @@ Ce document décrit les mesures en place et les risques résiduels. Il complète
 
 ## 5. Rôles, permissions et élévation de privilège
 
+> Matrice consolidée à jour (2.2.4, inscriptions comprises) : [MATRICE-PERMISSIONS.md](MATRICE-PERMISSIONS.md).
+
 - L'inscription publique ne donne que `student` ; tout champ inattendu (`role`, etc.) est refusé (422, `extra="forbid"`).
 - Permissions vérifiées dans l'API (`AuthContext.can(permission, organisation)`), jamais seulement dans l'interface.
 - **Garde en base** (`trg_user_roles_guard`, `nl_role_grant_allowed`) : un rôle autre que `student` n'est inséré ou modifié qu'avec un émetteur habilité — `user:manage` global (administrateur de la plateforme) ou, pour `instructor` uniquement, `org:manage` dans le **même** établissement. Pas d'auto-attribution. Un administrateur d'établissement **ne peut jamais** attribuer `admin`, `medical_reviewer` ni `org_admin`.

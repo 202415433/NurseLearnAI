@@ -364,7 +364,7 @@ couche du conteneur n'a pas été nécessaire.
 | D3-3 | Rattachement et `legal_hold` sans route d'API | **Corrigé** (0010, fonctions contrôlées, routes, interfaces) |
 | D3-4 | Pas de nouvelle analyse périodique des médias sains | **Conservé** |
 | D3-5 | Limite par adresse partagée API/diffusion | **Conservé** |
-| D3-6 | Apprenants d'établissement sans accès aux contenus privés | **Conservé** (2.2.4) |
+| D3-6 | Apprenants d'établissement sans accès aux contenus privés | **Corrigé en 2.2.4** ([validation](VALIDATION-PHASE2.2.4.md) § 8) |
 | D3-7 | Intégrité par métadonnée seulement | **Réduit** : la restauration isolée recalcule le SHA-256 des octets ; pas encore de relecture périodique en production |
 | E2-1 | Octets en tampon livrés après une révocation (mesures § 9.5 : 6,75 Mio en direct, 9,0 Mio par le relais avec un lecteur arrêté ; ≤ 13,7 Mio avec un lecteur lent) | Accepté, documenté ; aucune révocation rétroactive des octets déjà reçus |
 | E2-2 | 200 sans `Content-Length` via le relais | Lecture et recherche vérifiées (E3 09, 16) |
@@ -374,7 +374,7 @@ couche du conteneur n'a pas été nécessaire.
 | E3-2 | Clé de sauvegarde dans `.env` local ; aucune copie hors site | Coffre, rotation, copie chiffrée hors site |
 | E3-3 | Sauvegarde manuelle, non atomique entre base et objets | Planification, fenêtre calme, rapprochement (déjà détecté) |
 | E3-4 | Comptes de test `e2e-medias-*@example.test` conservés dans la base de développement | Fictifs, rôles de test ; jamais en production |
-| E1-1 | Les fonctions `nl_media_attach`/`nl_media_detach` ne verrouillent pas elles-mêmes la version de leçon ; la sérialisation avec la soumission repose sur le `FOR UPDATE` posé par l'API (même transaction). Un client qui appellerait la fonction directement avec les identifiants `nl_api`, hors API, pourrait croiser une soumission (l'approbation et la publication revérifient toutefois `clean`). | Prochaine migration : `FOR SHARE` sur la version dans les fonctions |
+| E1-1 | Les fonctions `nl_media_attach`/`nl_media_detach` ne verrouillent pas elles-mêmes la version de leçon ; la sérialisation avec la soumission repose sur le `FOR UPDATE` posé par l'API (même transaction). Un client qui appellerait la fonction directement avec les identifiants `nl_api`, hors API, pourrait croiser une soumission (l'approbation et la publication revérifient toutefois `clean`). | **Corrigé en 2.2.4** (migration 0011 : `FOR NO KEY UPDATE` de la version en tête des fonctions ; [validation](VALIDATION-PHASE2.2.4.md) § 2) |
 | D9 | Authentification multifacteur (relecteurs, administrateurs) absente | **Conservé** — bloque toute publication réelle et la production |
 | D10 | Validation médicale indépendante (relecteur qualifié) absente | **Conservé** — bloque toute publication réelle |
 | AUD | Audit de sécurité externe non réalisé | **Conservé** — exigé avant la production |

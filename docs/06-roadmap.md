@@ -42,7 +42,9 @@ La Phase 5 (mobile) démarre dès que l'API de la Phase 2 est stable, en parall�
 |---|---|
 | 2.2.3-a à 2.2.3-d | Intégrées (fondations 0007, téléversement, ClamAV 0008, D14 0009, R3, diffusion `media-delivery`) |
 | 2.2.3-e | Développée : 0010 (rattachement contrôlé, conservation légale), FreshClam, interfaces des médias, relais Web, 24 parcours Playwright sur la pile réelle, sauvegarde chiffrée et restauration isolée (première brique du critère « restauration de sauvegarde testée » de la Phase 7) — [validation](VALIDATION-PHASE2.2.3E.md) |
-| 2.2.4 | Préparée seulement — [PHASE2.2.4-READINESS.md](PHASE2.2.4-READINESS.md) |
+| 2.2.3-e | Intégrée dans `main` (#21) |
+| 2.2.4 | Développée localement : E1-1 (0011), inscriptions et progression (0012), API apprenant et gestion d'établissement, D3-6, tableau de bord, catalogue, formation, leçon, 22 parcours Playwright ; validation Windows à exécuter — [validation](VALIDATION-PHASE2.2.4.md) |
+| 2.2.5 à 2.2.7, 2.3 | Planifiées — [préparation 2.3](PHASE2.3-READINESS.md) |
 
 ## Ce qui est volontairement reporté
 

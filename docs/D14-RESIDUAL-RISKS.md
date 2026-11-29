@@ -101,3 +101,19 @@ Chaque étape doit être accompagnée de tests de refus sous `nl_api`, de la sui
   | Toutes | opérations légitimes de téléversement, d'analyse et de réconciliation | réussies (suites existantes) |
 
 - **Prérequis de 2.2.3-d** : la diffusion ne doit jamais s'appuyer sur une clé capable d'écrire.
+
+## Mise à jour 2.2.4 (inscriptions et parcours apprenant)
+
+- **R1, R2 conservés.** Les tables de 0012 (`enrollment_status_events`, `program_release_retractions`,
+  `program_enrollment_policies`) sont lisibles par `nl_api` (R2) mais jamais écrites directement ; `enrollments`,
+  `student_progress` et `learning_events` restent sans droit d'écriture pour l'API. Toute écriture passe par
+  cinq fonctions `SECURITY DEFINER` (propriétaire `nl_owner`, `search_path` fixé, EXECUTE nominatif, aucun pour
+  PUBLIC), inscrites à l'inventaire D14 (`test_security_definer_functions_are_justified_and_locked`).
+- **E1-1 corrigé** (0011) : la sérialisation du rattachement avec le gel d'une version ne dépend plus de l'API.
+- La garde des inscriptions n'admet une écriture **sans acteur déclaré** que d'une session privilégiée
+  (exploitation, migration) : risque R1 inchangé, aucune voie nouvelle pour l'API.
+- **Antivirus (validation 2.2.4)** : dépendance à la publication des signatures ClamAV, médias en attente
+  pendant une péremption, mémoire du poste de validation, journal Docker de clamd tronqué et limites de
+  l'audit des anciens journaux : voir [VALIDATION-PHASE2.2.4](VALIDATION-PHASE2.2.4.md) § 12 (L6 à L10) et la
+  [proposition de résilience antivirus](PROPOSITION-RESILIENCE-ANTIVIRUS.md) (non implémentée, sans
+  assouplissement).

@@ -89,7 +89,7 @@ $detail = if ($v) { "critiques=$($v.critical) élevées=$($v.high) modérées=$(
 Result "npm_aucune_vulnerabilite_elevee_ou_critique" ($v -and $v.critical -eq 0 -and $v.high -eq 0) $detail
 
 $r = Run "pip-audit (dépendances de l'API)" {
-    docker run --rm -v "${root}:/repo" -w /repo/services/api -e PIP_DISABLE_PIP_VERSION_CHECK=1 -e PYTHONDONTWRITEBYTECODE=1 python:3.12-slim sh -c "pip install -q --root-user-action=ignore -e '.[dev]' pip-audit && pip freeze --exclude-editable > /tmp/req.txt && pip-audit --strict --disable-pip --no-deps -r /tmp/req.txt"
+    docker run --rm -v "${root}:/repo" -w /repo/services/api -e PIP_DISABLE_PIP_VERSION_CHECK=1 -e PYTHONDONTWRITEBYTECODE=1 python:3.12-slim sh -c "pip install -q --root-user-action=ignore -e '.[dev]' pip-audit && pip freeze --exclude-editable > /tmp/req.txt && pip-audit --strict --timeout 60 --disable-pip --no-deps -r /tmp/req.txt"
 }
 Result "pip_audit_sans_vulnerabilite" ($r.Code -eq 0)
 

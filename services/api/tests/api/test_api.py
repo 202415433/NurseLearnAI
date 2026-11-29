@@ -57,8 +57,9 @@ def test_openapi_lists_phase_1_2_routes_read_only(client):
         "/ready",
     ):
         assert p in paths, p
-    # Référentiels et catalogue restent en lecture seule ; les écritures n'existent que pour l'identité (2.1)
-    # et l'API éditoriale authentifiée (2.2.2-b), jamais pour le catalogue public.
+    # Référentiels et catalogue restent en lecture seule ; les écritures n'existent que pour l'identité (2.1),
+    # l'API éditoriale authentifiée (2.2.2-b) et le parcours apprenant authentifié (2.2.4), jamais pour le
+    # catalogue public.
     writable = (
         "/api/v1/auth/",
         "/api/v1/me",
@@ -66,6 +67,7 @@ def test_openapi_lists_phase_1_2_routes_read_only(client):
         "/api/v1/organizations/",
         "/api/v1/admin/",
         "/api/v1/editorial/",
+        "/api/v1/learning/",
     )
     for path, item in paths.items():
         if not path.startswith(writable):

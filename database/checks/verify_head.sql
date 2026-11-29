@@ -7,7 +7,7 @@ DECLARE
 BEGIN
   SELECT count(*) INTO n_tables FROM information_schema.tables
    WHERE table_schema = 'public' AND table_type = 'BASE TABLE' AND table_name <> 'alembic_version';
-  IF n_tables <> 76 THEN RAISE EXCEPTION 'Attendu 76 tables (60 + 2 de 0004 + 4 de 0005 + 5 de 0006 + 4 de 0007 + 1 de 0010), trouvé %', n_tables; END IF;
+  IF n_tables <> 79 THEN RAISE EXCEPTION 'Attendu 79 tables (60 + 2 de 0004 + 4 de 0005 + 5 de 0006 + 4 de 0007 + 1 de 0010 + 3 de 0012), trouvé %', n_tables; END IF;
 
   SELECT count(*) INTO n_missing FROM unnest(ARRAY['users','roles','profiles','countries','jurisdictions','professions',
     'specialties','programs','modules','lessons','learning_objectives','competencies','learning_resources',
@@ -94,6 +94,21 @@ BEGIN
      OR NOT has_function_privilege('nl_api', 'nl_media_attach(uuid,uuid)', 'EXECUTE')
      OR NOT has_function_privilege('nl_api', 'nl_media_set_legal_hold(uuid,boolean,text)', 'EXECUTE') THEN
     RAISE EXCEPTION 'Migration 0010 non appliquée (fonctions contrôlées, permission ou journal absents)'; END IF;
+  -- 0011 (2.2.4, E1-1) : la version de leçon est verrouillée AVANT tout accès au rattachement.
+  IF position('FOR NO KEY UPDATE' IN (SELECT prosrc FROM pg_proc WHERE proname = 'nl_media_attach')) = 0
+     OR position('FOR NO KEY UPDATE' IN (SELECT prosrc FROM pg_proc WHERE proname = 'nl_media_detach')) = 0 THEN
+    RAISE EXCEPTION 'Migration 0011 non appliquée (verrou de la version absent des fonctions de rattachement)'; END IF;
+  -- 0012 (2.2.4) : inscriptions et progression écrites par fonctions contrôlées seulement.
+  IF to_regprocedure('nl_learning_access(uuid,uuid,uuid)') IS NULL
+     OR to_regclass('public.program_release_retractions') IS NULL OR to_regclass('public.enrollment_status_events') IS NULL
+     OR to_regclass('public.ux_enrollments_live') IS NULL
+     OR has_table_privilege('nl_api', 'enrollments', 'INSERT') OR has_table_privilege('nl_api', 'enrollments', 'UPDATE')
+     OR has_table_privilege('nl_api', 'student_progress', 'INSERT') OR has_table_privilege('nl_api', 'student_progress', 'UPDATE')
+     OR has_table_privilege('nl_api', 'learning_events', 'INSERT')
+     OR has_table_privilege('nl_api', 'enrollment_status_events', 'INSERT')
+     OR NOT has_function_privilege('nl_api', 'nl_enroll(uuid,uuid,uuid,boolean)', 'EXECUTE')
+     OR NOT has_function_privilege('nl_api', 'nl_learning_record(uuid,uuid,text,text,uuid)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'Migration 0012 non appliquée (inscriptions, progression ou privilèges non conformes)'; END IF;
   SELECT count(*) INTO n_trg FROM pg_trigger WHERE NOT tgisinternal;
   SELECT count(*) INTO n_idx FROM pg_indexes WHERE schemaname = 'public';
 

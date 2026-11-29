@@ -100,9 +100,29 @@ Préfixe `/api/v1/editorial`. Le détail figure dans [`VALIDATION-PHASE2.2.2B.md
 | Rattachement (2.2.3-e, 0010) | `GET /lesson-versions/{id}/media`, `PUT`/`DELETE /lesson-versions/{id}/media/{media_id}` (brouillon seulement, même portée ; fonctions contrôlées `nl_media_attach`/`nl_media_detach`) |
 | Quotas (2.2.3-e) | `GET /quotas/media` (lecture seule : utilisateur, établissements où l'on crée, catalogue public si autorisé) |
 
+| Éditions (2.2.4) | `POST /releases/{id}/retract` (retrait pour raison de sécurité : `content:publish`, motif, session sensible, irréversible), `PUT /programs/{id}/enrollment-policy` (`jurisdiction_restricted`) |
+
+**Parcours apprenant (2.2.4, `/api/v1/learning`, session obligatoire).** `GET /programs` (programmes
+accessibles ; filtres `jurisdiction`, `profession`, `specialty`, `level`, `access`, `language`, `q` ; conditions
+d'inscription calculées par le serveur), `GET /programs/{id}/conditions`, `POST /programs/{id}/enroll`
+(programme public gratuit, idempotent : 201 puis 200), `GET /enrollments`, `GET /enrollments/{id}`,
+`GET /enrollments/{id}/lessons/{lesson_id}`, `POST /enrollments/{id}/progress` (`lesson_version_id`, `action` =
+`open` | `position` | `complete`, `block_id`, `client_event_id` ; aucun pourcentage accepté),
+`GET /enrollments/{id}/progress`, `GET /enrollments/{id}/resume`. L'inscription d'un autre apprenant est
+introuvable (404). Refus pédagogiques : 403 avec `code` (`enrollment_suspended`, `enrollment_revoked`,
+`retracted`, `prerequisite`, `membership`, `role`…).
+
+**Inscriptions d'établissement (2.2.4, `cohort:manage` de l'établissement ; sinon 404).**
+`GET /organizations/{org}/eligible-learners`, `GET /organizations/{org}/enrollable-programs`,
+`GET`/`POST /organizations/{org}/enrollments`, `GET /organizations/{org}/enrollments/{id}`,
+`POST /organizations/{org}/enrollments/{id}/status` (`active` | `suspended` | `revoked`, motif obligatoire pour
+suspendre ou révoquer, session sensible), `GET /organizations/{org}/enrollments/{id}/history`.
+
 **Diffusion (service séparé `media-delivery`, 2.2.3-d).** `GET /api/v1/media/{id}/content?release=&lesson_version=`
 (apprenant) et `GET /api/v1/media/{id}/preview` (aperçu éditorial) ; session à chaque requête, `Range` pour
-la vidéo. Le navigateur y accède **uniquement** par le relais Web de même origine `/relais/medias/…`
+la vidéo. Depuis 2.2.4, l'apprenant doit être **inscrit** à l'édition (autorisation unique
+`nl_learning_access`, partagée avec l'API) ; les médias d'établissement sont servis aux seuls inscrits de cet
+établissement (D3-6). Le navigateur y accède **uniquement** par le relais Web de même origine `/relais/medias/…`
 (2.2.3-e) : aucun lien de stockage, aucun jeton autonome.
 
 **Erreurs.** Elles sont au format `application/problem+json` avec un champ `code` stable, par exemple

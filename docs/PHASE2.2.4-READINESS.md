@@ -1,5 +1,8 @@
 # Préparation — Étape 2.2.4 : API apprenant (inscription, lecture, progression)
 
+> **Mise à jour : 2.2.4 développée** — voir [PHASE2.2.4-PLAN.md](PHASE2.2.4-PLAN.md) et
+> [VALIDATION-PHASE2.2.4.md](VALIDATION-PHASE2.2.4.md). Ce document est conservé pour l'historique.
+
 > Préparation seulement : **aucun développement 2.2.4 n'est engagé**. Il faut d'abord que 2.2.3-e soit
 > intégrée, puis une autorisation explicite. Références : [plan 2.2](PHASE2.2-PLAN.md) § 2.2.4 ·
 > [validation 2.2.3-e](VALIDATION-PHASE2.2.3E.md).

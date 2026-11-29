@@ -169,6 +169,8 @@ class Pub:
     org_release: str
     org_lv: str
     student: Acct
+    program: str = ""
+    org_program: str = ""
 
     def url(self, media: str, lv: str | None = None, release: str | None = None) -> str:
         return f"{D}/{media}/content?release={release or self.release}&lesson_version={lv or self.lv}"
@@ -197,6 +199,23 @@ def archive_published(api: TestClient) -> Iterator[None]:
     while PUBLISHED:
         rid, reviewer = PUBLISHED.pop()
         ok(api.post(f"{E}/releases/{rid}/archive", headers=reviewer.h, json={"reason": "Fin du test de diffusion"}))
+
+
+def enroll(api: TestClient, who: Acct, program: str) -> str:
+    """Auto-inscription (2.2.4) : la diffusion exige désormais une inscription à l'édition."""
+    r = api.post(f"/api/v1/learning/programs/{program}/enroll", headers=who.h)
+    assert r.status_code in (200, 201), r.text
+    return str(r.json()["enrollment_id"])
+
+
+def org_enroll(api: TestClient, manager: Acct, org: str, who: Acct, program: str) -> str:
+    r = api.post(
+        f"/api/v1/organizations/{org}/enrollments",
+        headers=manager.h,
+        json={"user_id": who.user_id, "program_id": program},
+    )
+    assert r.status_code in (200, 201), r.text
+    return str(r.json()["enrollment_id"])
 
 
 def publish_with_media(
@@ -254,10 +273,11 @@ def pub(api: TestClient, w: World, sync_engine: Engine, worker: Any) -> Pub:
     org_media = clean_media(
         api, worker, w.org_instr, "image", "image/png", png(with_metadata=False), organization_id=w.org_a
     )
-    release, lv, _ = publish_with_media(api, w, sync_engine, w.author, [image, video, document])
-    org_release, org_lv, _ = publish_with_media(
+    release, lv, program = publish_with_media(api, w, sync_engine, w.author, [image, video, document])
+    org_release, org_lv, org_program = publish_with_media(
         api, w, sync_engine, w.org_instr, [org_media], org=w.org_a, reviewer=w.org_rev
     )
+    enroll(api, w.student, program)
     # Les octets réellement stockés (images ré-encodées, PDF reconstruits) servent de référence.
     stored = {
         m: s3_client()
@@ -281,6 +301,8 @@ def pub(api: TestClient, w: World, sync_engine: Engine, worker: Any) -> Pub:
         org_release=org_release,
         org_lv=org_lv,
         student=w.student,
+        program=program,
+        org_program=org_program,
     )
 
 
@@ -460,7 +482,7 @@ def test_cross_establishment_isolation(dl: TestClient, w: World, pub: Pub) -> No
     assert dl.get(f"{D}/{pub.org_media}/preview", headers=w.org_instr.h).status_code == 200
     assert dl.get(f"{D}/{pub.org_media}/preview", headers=w.other_instr.h).status_code == 404
     assert dl.get(f"{D}/{pub.org_media}/preview", headers=w.org_admin.h).status_code == 404  # aucun droit éditorial
-    # Programme d'établissement : jamais exposé par le catalogue, donc jamais diffusé aux apprenants.
+    # Programme d'établissement : jamais diffusé à qui n'y est pas inscrit par l'établissement (2.2.4).
     for who in (pub.student, w.org_instr, w.other_instr):
         r = dl.get(pub.url(pub.org_media, lv=pub.org_lv, release=pub.org_release), headers=who.h)
         assert r.status_code == 404, who.email
@@ -472,6 +494,8 @@ def test_disabled_user_and_revoked_session_are_refused(
     api: TestClient, dl: TestClient, sync_engine: Engine, pub: Pub
 ) -> None:
     learner = account(api, sync_engine)
+    assert dl.get(pub.url(pub.image), headers=learner.h).status_code == 404  # non inscrit (2.2.4)
+    enroll(api, learner, pub.program)
     assert dl.get(pub.url(pub.image), headers=learner.h).status_code == 200
     sql(sync_engine, "UPDATE users SET status = 'suspended' WHERE id = :u", u=learner.user_id)
     assert dl.get(pub.url(pub.image), headers=learner.h).status_code == 401
@@ -485,6 +509,7 @@ def test_role_change_is_effective_at_the_next_request(
     api: TestClient, dl: TestClient, sync_engine: Engine, pub: Pub
 ) -> None:
     learner = account(api, sync_engine)
+    enroll(api, learner, pub.program)
     assert dl.get(pub.url(pub.image), headers=learner.h).status_code == 200
     sql(sync_engine, "DELETE FROM user_roles WHERE user_id = :u", u=learner.user_id)
     r = dl.get(pub.url(pub.image), headers=learner.h)
@@ -513,8 +538,9 @@ def test_revoked_media_and_invalidated_verdict(
 ) -> None:
     a = clean_media(api, worker, w.author, "image", "image/png", png(with_metadata=False, size=(9, 9)))
     b = clean_media(api, worker, w.author, "image", "image/png", png(with_metadata=False, size=(8, 8)))
-    release, lv, _ = publish_with_media(api, w, sync_engine, w.author, [a, b])
+    release, lv, program = publish_with_media(api, w, sync_engine, w.author, [a, b])
     learner = account(api, sync_engine)
+    enroll(api, learner, program)
     with delivery_client(reader_creds) as c:
         url = lambda m: f"{D}/{m}/content?release={release}&lesson_version={lv}"  # noqa: E731
         assert c.get(url(a), headers=learner.h).status_code == 200
@@ -560,8 +586,9 @@ def test_long_stream_is_cut_when_access_is_revoked(
 ) -> None:
     video = clean_media(api, worker, w.author, "video", "video/mp4", big_mp4(400_000))
     clean_media(api, worker, w.author, "captions", "text/vtt", VTT, captions_for=video)
-    release, lv, _ = publish_with_media(api, w, sync_engine, w.author, [video])
+    release, lv, program = publish_with_media(api, w, sync_engine, w.author, [video])
     learner = account(api, sync_engine)
+    enroll(api, learner, program)
     real_open = delivery.CleanReader.open
     revoked: list[bool] = []
 
@@ -589,6 +616,95 @@ def test_long_stream_is_cut_when_access_is_revoked(
         assert revoked and len(r.content) < announced  # transfert interrompu (octets déjà reçus non repris)
         again = c.get(f"{D}/{video}/content?release={release}&lesson_version={lv}", headers=learner.h)
         assert again.status_code == 404
+
+
+# =============================================================================================
+# 10 bis. 2.2.4 — D3-6 : contenus privés ouverts aux SEULS inscrits ; inscription contrôlée à chaque requête
+# =============================================================================================
+def test_enrolled_org_learner_gets_private_media_and_loses_it_on_suspension(
+    api: TestClient, dl: TestClient, w: World, pub: Pub, sync_engine: Engine
+) -> None:
+    member = account(api, sync_engine, ("student", w.org_a))
+    url = pub.url(pub.org_media, lv=pub.org_lv, release=pub.org_release)
+    assert dl.get(url, headers=member.h).status_code == 404  # membre, mais pas inscrit
+    eid = org_enroll(api, w.org_admin, w.org_a, member, pub.org_program)
+    r = dl.get(url, headers=member.h)
+    assert r.status_code == 200 and r.headers["cache-control"] == "private, no-store"
+    for who in (pub.student, w.other_instr, w.org_instr):  # aucun autre utilisateur, même de l'établissement
+        assert dl.get(url, headers=who.h).status_code == 404
+    st = f"/api/v1/organizations/{w.org_a}/enrollments/{eid}/status"
+    ok(api.post(st, headers=w.org_admin.h, json={"status": "suspended", "reason": "Suspension fictive (test)"}))
+    assert dl.get(url, headers=member.h).status_code == 404  # requête suivante refusée
+    ok(api.post(st, headers=w.org_admin.h, json={"status": "active"}))
+    assert dl.get(url, headers=member.h).status_code == 200
+    # Retrait de l'appartenance : plus d'accès.
+    sql(sync_engine, "DELETE FROM user_roles WHERE user_id = :u AND organization_id = :o", u=member.user_id, o=w.org_a)
+    assert dl.get(url, headers=member.h).status_code in (403, 404)
+
+
+def test_range_requests_after_enrollment_revocation(
+    api: TestClient, dl: TestClient, pub: Pub, sync_engine: Engine
+) -> None:
+    learner = account(api, sync_engine)
+    eid = enroll(api, learner, pub.program)
+    first = dl.get(pub.url(pub.video), headers={**learner.h, "Range": "bytes=0-99"})
+    assert first.status_code == 206 and len(first.content) == 100
+    # Révocation par l'administration de la plateforme, par la fonction contrôlée (motif journalisé).
+    admin = account(api, sync_engine, ("admin", None))
+    with sync_engine.begin() as conn:
+        conn.execute(text("SELECT set_config('nl.actor_id', :a, true)"), {"a": admin.user_id})
+        conn.execute(text("SELECT nl_enrollment_transition(:e, 'revoked', 'Révocation fictive (test)')"), {"e": eid})
+    for rng in ("bytes=0-99", "bytes=100-199", "bytes=-50"):  # chaque plage revérifie l'inscription
+        assert dl.get(pub.url(pub.video), headers={**learner.h, "Range": rng}).status_code == 404, rng
+
+
+def test_long_stream_is_cut_when_the_enrollment_is_suspended(
+    api: TestClient,
+    w: World,
+    worker: Any,
+    sync_engine: Engine,
+    reader_creds: tuple[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    video = clean_media(api, worker, w.org_instr, "video", "video/mp4", big_mp4(400_000), organization_id=w.org_a)
+    clean_media(api, worker, w.org_instr, "captions", "text/vtt", VTT, captions_for=video, organization_id=w.org_a)
+    release, lv, program = publish_with_media(
+        api, w, sync_engine, w.org_instr, [video], org=w.org_a, reviewer=w.org_rev
+    )
+    member = account(api, sync_engine, ("student", w.org_a))
+    eid = org_enroll(api, w.org_admin, w.org_a, member, program)
+    real_open = delivery.CleanReader.open
+    suspended: list[bool] = []
+
+    def open_then_suspend(self: Any, grant: Any, start: int, end: int) -> Any:
+        body = real_open(self, grant, start, end)
+
+        class Body:
+            def iter_chunks(self, size: int) -> Iterator[bytes]:
+                for i, chunk in enumerate(body.iter_chunks(size)):
+                    if i == 1 and not suspended:  # le responsable suspend pendant le transfert
+                        ok(
+                            api.post(
+                                f"/api/v1/organizations/{w.org_a}/enrollments/{eid}/status",
+                                headers=w.org_admin.h,
+                                json={"status": "suspended", "reason": "Suspension fictive (flux)"},
+                            )
+                        )
+                        suspended.append(True)
+                        time.sleep(0.25)
+                    yield chunk
+
+            def close(self) -> None:
+                body.close()
+
+        return Body()
+
+    monkeypatch.setattr(delivery.CleanReader, "open", open_then_suspend)
+    with delivery_client(reader_creds, media_delivery_recheck_seconds=0.1) as c:
+        url = f"{D}/{video}/content?release={release}&lesson_version={lv}"
+        r = c.get(url, headers=member.h)
+        assert suspended and len(r.content) < int(r.headers["content-length"])  # flux coupé
+        assert c.get(url, headers=member.h).status_code == 404
 
 
 # =============================================================================================
