@@ -58,11 +58,37 @@ Ces résultats ne remplacent **pas** la validation Windows complète (§ 5).
 | E-38 | job CI « Audit des dépendances » ; **aucune nouvelle dépendance** npm ni pip |
 | E-39 | `scripts/validate-phase2.2.6a.ps1` (passage Windows complet) |
 
-## 5. Validation Windows complète
+## 5. Validation Windows complète (passage du 2026-12-01, 12 h 22 → 13 h 35)
 
-**En attente d'exécution** sur le poste Windows (`scripts\validate-phase2.2.6a.ps1`). Ce document sera complété
-avec le journal réel ; aucun contrôle non exécuté n'est présenté comme réussi, en particulier
-`sauvegarde_worker_arrete_non_redemarre`.
+Journal : `docs/validation-logs/phase2.2.6a-20261201-122238.log` (branche `phase-2.2.6a-editorial-ui` @ `1d835dd`).
+Contrôle préalable : 25 / 25 (signatures ClamAV `daily 28198` chargées = disque, 10,9 h ; mémoire 3,2 Go).
+
+**Résultat : 57 contrôles 2.2.6-a, 56 réussis, 1 échec** (`non_regression_2_2_4_et_anterieures`).
+
+| Contrôle | Résultat |
+|---|---|
+| `sauvegarde_worker_arrete_non_redemarre` | **PASS, réellement exécuté dans ce passage** : avant = `exited`, après la procédure = `exited`, relancé ensuite par la validation |
+| Sauvegarde avec échec volontaire, sauvegarde concurrente refusée, restauration isolée | PASS |
+| ClamAV réel et EICAR (19 tests), signatures fraîches | PASS |
+| 24 parcours médias, 22 parcours apprenant | 24 / 24, 22 / 22, aucun saut |
+| pytest complets | 501 tests, 0 échec |
+| Vitest, build de production | 96 réussis ; build réussi |
+| verify_head | 79 tables, 200 clés étrangères, 196 index, 102 déclencheurs |
+| Tests propres : pytest 2.2.6-a, pytest éditoriaux, Vitest éditorial | 13, 30, 18 — tous réussis |
+| 29 parcours éditoriaux Playwright + axe | **29 / 29**, 0 sauté, 0 instable ; 12 captures (FR 8, EN 2, mobile 2), sans secret |
+| Archivage fictif | édition archivée, 6 versions archivées, 7 brouillons clos ; résidu publié 0 / 0 / 0 |
+| Intégrité | volumes 5 → 5 ; aucune donnée ni objet perdu (compteurs en hausse : données fictives) ; migration 0012 ; 79 tables ; rôles et permissions 6 / 18 / 37 / 3 inchangés ; aucune publication médicale ; pilote PAB en brouillon ; aucun secret dans Git ; aucune URL publique ni présignée |
+
+Cause unique de l'échec de non-régression (propagée dans toute la chaîne), deux origines :
+
+| # | Constat | Traitement |
+|---|---|---|
+| C8 | `operations_editoriales_une_seule_publication` (2.2.2-b) et `api_quotas_lecture_seule_aucune_diffusion` (2.2.3-e) autorisent une liste de décomptes d'opérations ; M3 porte le total à **44** (une seule voie de publication, inchangée) | valeur 44 ajoutée selon la convention, aucune valeur retirée (`d4faff8`) |
+| C9 | `npm audit` : **1 vulnérabilité critique**, `cross-spawn` 7.0.0–7.0.6 (GHSA-ghv9-86vm-4v8m), dépendance indirecte d'ESLint (outil de développement, absente du bundle livré). Avis publié après la dernière CI de `main` ; `package-lock.json` **identique à `main`** : `main` est touché aussi | **hors périmètre 2.2.6-a**, non corrigé : correction proposée par une branche de sécurité séparée depuis `main` (fichier de verrouillage seulement, `cross-spawn` 7.1.2, compatible `^7`), à autoriser |
+| C10 | Lignes de journaux relues sans encodage explicite (« mÃ©dia ») | `Select-String -Encoding UTF8` dans le script 2.2.6-a |
+
+Un nouveau passage complet sera nécessaire après la correction de C9 ; aucun résultat non réexécuté n'est présenté
+comme réussi.
 
 ## 6. Risques
 
@@ -73,5 +99,6 @@ A1 à A18, W1 à W8, D9, D10, audit externe ; L9 résolu. Ajouts :
 |---|---|---|
 | W9 | Brouillon d'édition incohérent (cycle, juridiction) accepté jusqu'à la soumission | M3 l'annonce ; la base le refuse à la soumission |
 | W10 | Parcours de validation proches des limites de débit existantes | 5 connexions, rythme, mesure (0 réponse 429) ; limites inchangées |
+| W11 | Vulnérabilité critique `cross-spawn` (outillage de développement) touchant `main` | branche de sécurité séparée à autoriser (C9) |
 
 Le projet **n'est pas prêt pour la production**.

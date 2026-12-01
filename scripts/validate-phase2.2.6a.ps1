@@ -59,7 +59,7 @@ $preCode = $LASTEXITCODE
 $pre = Get-ChildItem "$logDir\preflight-2.2.4-*.log" -ErrorAction SilentlyContinue | Where-Object { $_.CreationTime -ge $preStart } | Sort-Object LastWriteTime | Select-Object -Last 1
 Result "controle_prealable_conditions_reunies" ($preCode -eq 0) "code=$preCode — journal $(if ($pre) { $pre.Name } else { 'absent' })"
 if ($preCode -ne 0) {
-    if ($pre) { Select-String -Path $pre.FullName -Pattern "=> \[FAIL\]|BLOCAGE" | ForEach-Object { Log "    $($_.Line.Trim())" } }
+    if ($pre) { Select-String -Encoding UTF8 -Path $pre.FullName -Pattern "=> \[FAIL\]|BLOCAGE" | ForEach-Object { Log "    $($_.Line.Trim())" } }
     Log ""
     Log "ARRÊT PROPRE : le contrôle préalable bloque (mémoire, signatures ClamAV, service ou validation concurrente)."
     Log "Aucune modification n'a été faite : pas de reconstruction, pas de test, aucune donnée touchée."
@@ -130,16 +130,16 @@ if (-not $reg) {
     Result "non_regression_2_2_4_et_anterieures" $false "aucun nouveau journal"
     Result "sauvegarde_worker_arrete_non_redemarre" $false "non exécuté (journal 2.2.4 absent) : jamais présenté comme réussi"
 } else {
-    $summary = Select-String -Path $reg.FullName -Pattern "^Total : (\d+) contrôles 2\.2\.4.*, (\d+) échec" | Select-Object -Last 1
+    $summary = Select-String -Encoding UTF8 -Path $reg.FullName -Pattern "^Total : (\d+) contrôles 2\.2\.4.*, (\d+) échec" | Select-Object -Last 1
     $fails = if ($summary) { [int]$summary.Matches[0].Groups[2].Value } else { -1 }
-    Select-String -Path $reg.FullName -Pattern "=> \[FAIL\]" | ForEach-Object { Log "    $($_.Line.Trim())" }
+    Select-String -Encoding UTF8 -Path $reg.FullName -Pattern "=> \[FAIL\]" | ForEach-Object { Log "    $($_.Line.Trim())" }
     Result "non_regression_2_2_4_et_anterieures" ($fails -eq 0) "$($summary.Line) — journal $($reg.Name)"
     # Le contrôle de sauvegarde en attente : RÉELLEMENT exécuté dans CE passage (ligne du journal de ce passage).
-    $bk = Select-String -Path $reg.FullName -Pattern "=> \[(PASS|FAIL)\] sauvegarde_worker_arrete_non_redemarre" | Select-Object -Last 1
+    $bk = Select-String -Encoding UTF8 -Path $reg.FullName -Pattern "=> \[(PASS|FAIL)\] sauvegarde_worker_arrete_non_redemarre" | Select-Object -Last 1
     Result "sauvegarde_worker_arrete_non_redemarre" ([bool]($bk -and $bk.Matches[0].Groups[1].Value -eq "PASS")) "$(if ($bk) { $bk.Line.Trim() } else { 'ligne absente du journal de ce passage : NON exécuté' })"
-    foreach ($l in (Select-String -Path $reg.FullName -Pattern "playwright_22_parcours|non_regression_2_2_3e|clamav_signatures_fraiches|pytest_sans_echec|web_vitest|web_build|sauvegarde_echec_volontaire|sauvegarde_concurrente|verify_head_79" | ForEach-Object { $_.Line.Trim() })) { Log "    $l" }
+    foreach ($l in (Select-String -Encoding UTF8 -Path $reg.FullName -Pattern "playwright_22_parcours|non_regression_2_2_3e|clamav_signatures_fraiches|pytest_sans_echec|web_vitest|web_build|sauvegarde_echec_volontaire|sauvegarde_concurrente|verify_head_79" | ForEach-Object { $_.Line.Trim() })) { Log "    $l" }
     $sub = Get-ChildItem "$logDir\phase2.2.3e-*.log" | Where-Object { $_.CreationTime -ge $regStart } | Sort-Object LastWriteTime | Select-Object -Last 1
-    if ($sub) { foreach ($l in (Select-String -Path $sub.FullName -Pattern "playwright_24_parcours|restauration_isolee_conforme|eicar|non_regression_2_2_3d" | ForEach-Object { $_.Line.Trim() })) { Log "    $l" } }
+    if ($sub) { foreach ($l in (Select-String -Encoding UTF8 -Path $sub.FullName -Pattern "playwright_24_parcours|restauration_isolee_conforme|eicar|non_regression_2_2_3d" | ForEach-Object { $_.Line.Trim() })) { Log "    $l" } }
 }
 
 # -----------------------------------------------------------------------------
