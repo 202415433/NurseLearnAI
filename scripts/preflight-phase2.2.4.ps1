@@ -78,7 +78,7 @@ Log ""; Log ">>> 1. État du projet"
 $branch = (git branch --show-current 2>$null)
 $head = (git rev-parse --short HEAD 2>$null)
 # Étape ultérieure (2.2.5+) : le contrôle préalable est relancé par le script de validation de cette étape.
-Result "branche_active" ($branch -eq "phase-2.2.4-enrollment-learning-journey" -or $branch -match '^phase-2\.2\.[5-9]') "$branch @ $head"
+Result "branche_active" ($branch -eq "phase-2.2.4-enrollment-learning-journey" -or $branch -match '^phase-2\.(2\.[5-9]|3\.1-)') "$branch @ $head"
 $dirty = (git status --porcelain 2>$null) -join " "
 Result "copie_de_travail_propre" ([string]::IsNullOrWhiteSpace($dirty)) $dirty
 $locks = @(Get-ChildItem -Path "$root\.git" -Recurse -Filter "*.lock" -File -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName.Substring($root.Length + 1) })
