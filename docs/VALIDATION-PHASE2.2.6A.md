@@ -5,7 +5,7 @@
 > Aucune migration (tête `0012`, 79 tables), aucun rôle ni permission ajoutés. Données de test **fictives et non
 > médicales** ; aucune décision de relecture n'est une validation clinique ; aucune publication médicale.
 > **Validé localement sur son périmètre révisé**, approuvé par le porteur de projet le 2026-12-02 (§ 10) ;
-> **non fusionné** dans `main` ; projet **non prêt pour la production**. La Phase 2.2.6 dans son ensemble reste
+> **intégré dans `main`** par la PR #26 (`dc66f83`, 2026-12-02) ; projet **non prêt pour la production**. La Phase 2.2.6 dans son ensemble reste
 > **partielle** (2.2.6-b et éditeur de blocs à développer).
 > Plan : [PHASE2.2.6A-PLAN](PHASE2.2.6A-PLAN.md) · écrans : [PHASE2.2.6A-UX](PHASE2.2.6A-UX.md) · tests :
 > [PHASE2.2.6A-TEST-PLAN](PHASE2.2.6A-TEST-PLAN.md).

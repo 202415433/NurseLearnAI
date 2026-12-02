@@ -18,6 +18,9 @@
 
 ## 2. Matrice adverse (44 cas initiaux + 22 cas issus des arbitrages + 12 cas du second arbitrage)
 
+Cas SQL propres à 0013 (S-01 à S-49) : [PHASE2.3.1-READINESS § 6](PHASE2.3.1-READINESS.md) ; correspondance avec
+les exigences de 2.3.1 : [PHASE2.3.1-TRACEABILITY](PHASE2.3.1-TRACEABILITY.md).
+
 | Id | Cas | Attendu | Niveau |
 |---|---|---|---|
 | T-01 | Accès sans inscription | 403 `access_denied`, aucune tentative | API, SQL |
@@ -105,7 +108,7 @@
 - Commence par `scripts/preflight-phase2.2.4.ps1` (mémoire) ; **aucun contournement** des seuils mémoire ;
   l'exception du 9e passage ne s'applique pas.
 - Enchaîne **`scripts/validate-phase2.2.4.ps1` complet**, y compris
-  `sauvegarde_worker_arrete_non_redemarre` (pas encore exécuté dans un passage complet), puis les contrôles
+  `sauvegarde_worker_arrete_non_redemarre` (réussi en passage complet le 2026-12-01, désormais obligatoire), puis les contrôles
   2.3 : migration, invariants SQL, privilèges D14 (inventaire SECURITY DEFINER étendu aux nouvelles
   fonctions), API, Web/axe, pile.
 - ClamAV : politique de fraîcheur **inchangée** ; aucun média de quiz servi sans verdict `clean`.

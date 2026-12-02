@@ -1,9 +1,8 @@
 # ADR-0014 — Protection des réponses correctes et restitution des corrections
 
-**Statut** : **approuvé sous réserve** par le porteur de projet le 2026-11-29, sous réserve des onze protections
-listées au § « Protections exigées », **intégrées dans la présente révision** ; l'approbation devient définitive
-lorsque le porteur confirme cette intégration. Le choix du propriétaire des fonctions (Q-S3) reste à approuver.
-Aucun rôle ni migration créé.
+**Statut** : **approuvé** par le porteur de projet le 2026-11-29 (confirmation après intégration des onze
+protections ; conformité vérifiée : PHASE2.3-DECISIONS-REMAINING § 5). Q-S3 approuvée le même jour : propriétaire
+dédié `nl_assessment_owner` (§ ci-dessous). **Aucun rôle ni migration créé** à ce jour.
 
 ## Contexte
 
@@ -15,9 +14,14 @@ colonnes seule serait **sans effet** face à ce droit de table.
 1. `REVOKE SELECT ON TABLE answers, questions FROM nl_api` puis `GRANT SELECT` sur les seules colonnes non
    sensibles ; tests D14 sur `has_table_privilege`/`has_column_privilege`, non-régression contre un futur
    `GRANT … ON ALL TABLES`, contrôle des vues.
-2. Option proposée pour 2.3.1 : **fonctions SQL contrôlées** (notation, restitution, éditorial), `search_path`
-   fixé, `EXECUTE` révoqué à PUBLIC et accordé fonction par fonction, `TEMP` toujours refusé. Évolution :
-   propriétaire dédié aux droits minimaux (Q-S3). Service isolé : à réexaminer avant production.
+2. **Fonctions SQL contrôlées** (notation, restitution, éditorial), `search_path` fixé, `EXECUTE` révoqué à PUBLIC
+   et accordé fonction par fonction, `TEMP` refusé, possédées par **`nl_assessment_owner`** (Q-S3 approuvée) :
+   `NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT`, sans mot de passe, sans
+   appartenance accordée à un rôle applicatif, sans `SET ROLE` possible depuis `nl_api`, sans privilège global, sans
+   `CREATE` sur les schémas applicatifs à l'exécution, sans `TEMP`, propriétaire des **seules** fonctions sensibles
+   d'évaluation ; tables sous la gouvernance D14 existante (propriétaire `nl_owner`) ; droits accordés table par
+   table et colonne par colonne (matrice : PHASE2.3.1-READINESS § 4.5). Tests : privilèges effectifs,
+   appartenances, accès indirects, élévation. Service isolé : à réexaminer avant production.
 2bis. **Accès éditorial** : les auteurs et relecteurs lisent le corrigé d'**une** version à la fois par une
    fonction qui vérifie leur permission dans la portée de l'établissement et journalise la lecture ; aucune
    fonction de lecture en masse ; `nl_api` ne retrouve jamais de droit SELECT sur les colonnes de corrigé.

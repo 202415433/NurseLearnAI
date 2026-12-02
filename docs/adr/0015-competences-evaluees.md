@@ -4,7 +4,7 @@
 **jamais** attribuer `verified_in_practice`. Orientations retenues pour 2.3.5 : `competency_evidence` en ajout seul,
 référentiels versionnés, couverture des objectifs, au moins trois questions distinctes (condition minimale
 proposée), mode `assessment`, preuves non invalidées, aucune qualification clinique. Modalités définitives à
-approuver avant 2.3.5. Aucune mise en œuvre.
+approuver avant 2.3.5. Le lien `question_objectives` (Q-V1b) est approuvé et sera créé dès 0013. Aucune mise en œuvre.
 
 ## Contexte
 

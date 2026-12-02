@@ -1,9 +1,9 @@
 # ADR-0013 — Tentatives et notation déterministe côté serveur
 
-**Statut** : **approuvé sous réserve** par le porteur de projet le 2026-11-29. Réserves exigées : correction
-mathématique, intégration de Q-A2, Q-V1 et Q-M1, bornes numériques, courses concurrentes, idempotence. Elles sont
-**intégrées dans la présente révision** ; l'approbation devient définitive lorsque le porteur confirme cette
-intégration. Aucune mise en œuvre à ce jour.
+**Statut** : **approuvé** par le porteur de projet le 2026-11-29 (confirmation après intégration des réserves :
+correction mathématique, Q-A2, Q-V1, Q-M1, bornes numériques, courses concurrentes, idempotence ; conformité
+vérifiée : PHASE2.3-DECISIONS-REMAINING § 5). Formule de réussite confirmée par le porteur :
+`score_units × 10 000 ≥ seuil_en_centièmes × max_units`, 80 % ⇒ 8 000. Aucune mise en œuvre à ce jour.
 
 ## Contexte
 
@@ -34,6 +34,33 @@ idempotence, ni garde de transition ; leurs cascades détruiraient l'historique.
    inférieur à `min_valid_questions` (défaut `min(5, nombre de questions)`, figé) ou si un objectif essentiel n'est
    plus couvert (Q-V1b), la tentative est annulée sans consommation du quota ; dénominateur nul ⇒ annulation,
    jamais de réussite.
+
+## Retrait rendant un quiz obligatoire invalide (Q-V2, approuvée : blocage pédagogique sécurisé)
+
+Un quiz est **invalide** quand ses questions valides sont moins nombreuses que `min_valid_questions` ou qu'un
+objectif essentiel n'est plus couvert. Pour un quiz `required` devenu invalide :
+
+1. toute nouvelle tentative est interdite (version de quiz bloquée) ;
+2. tant que l'évaluation reste valide, les questions retirées sont seulement neutralisées ;
+3. les tentatives en cours touchées sont annulées sans consommation définitive du quota (`quota_imputable = false`) ;
+4. réponses et historique sont conservés ;
+5. les résultats déjà notés ne sont jamais modifiés ;
+6. leur éventuelle non-fiabilité est signalée ;
+7. aucune réussite n'est attribuée automatiquement ;
+8. le module n'est pas validé automatiquement ;
+9. les prérequis ne sont pas contournés : les modules qui dépendent de ce module restent verrouillés ;
+10. les activités indépendantes autorisées (autres modules sans dépendance, leçons) restent accessibles ;
+11. l'apprenant est informé de l'indisponibilité pédagogique (motif non technique, sans détail du contenu retiré) ;
+12. l'équipe éditoriale est alertée (événement d'audit et file éditoriale) ;
+13. une nouvelle version corrigée et une nouvelle édition sont préparées par le circuit éditorial normal ;
+14. aucune inscription n'est transférée silencieusement ;
+15. aucune inscription terminée n'est rouverte.
+
+Conséquences : **résultats historiques** inchangés (signalés « non fiables » si une question retirée y figurait) ;
+**progression** : le module reste « en cours » pour les inscriptions actives de l'édition, sans régression des
+leçons déjà terminées ; une réussite obtenue avant le retrait reste acquise ; **prérequis** : inchangés. Les
+modalités de transfert vers une édition corrigée restent **à approuver séparément**. Répartition entre invariants
+SQL (2.3.1) et comportements API/Web (2.3.2 à 2.3.5) : [PHASE2.3.1-TRACEABILITY § 4](../PHASE2.3.1-TRACEABILITY.md).
 
 ## Unités et formule de réussite
 
@@ -110,5 +137,6 @@ mélange ; déterminisme par rejeu ; cohérence décision/affichage ; égalité 
 
 ## Conséquences
 
-L'API ne calcule aucun score. Points ouverts liés : Q-V1b, Q-V2, Q-S2 (voir
+L'API ne calcule aucun score. Point ouvert lié : Q-S2 (fail-closed tant que non tranchée) ; transfert vers une
+édition corrigée à approuver séparément (voir
 [PHASE2.3-DECISIONS-REMAINING](../PHASE2.3-DECISIONS-REMAINING.md)).

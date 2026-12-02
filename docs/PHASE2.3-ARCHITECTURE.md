@@ -170,7 +170,7 @@ jamais exportés, et c'est une raison supplémentaire pour laquelle ces quiz **n
 | Seuil | même **pourcentage** appliqué au nouveau dénominateur |
 | Toutes neutralisées | tentative **annulée** (`no_valid_question`, non imputable), **jamais réussie** |
 | Tentatives déjà notées | **immuables** : note, réussite et réponses ne sont ni effacées ni recalculées ; la tentative est signalée **« non fiable pour les usages futurs »** (signal dérivé : une question de son formulaire est retirée ; événement `flagged_unreliable`) |
-| Progression | une réussite passée reste acquise (non rétroactif) ; inscription terminée jamais rouverte ; quiz obligatoire devenu inutilisable : décision **Q-V2** (recommandé : exigence neutralisée pour cette édition, tracée) |
+| Progression | une réussite passée reste acquise (non rétroactif) ; inscription terminée jamais rouverte ; quiz obligatoire devenu invalide : **blocage pédagogique sécurisé** (Q-V2 approuvée, 15 règles d'ADR-0013) — aucune réussite ni validation automatique, prérequis non contournés, apprenant informé, équipe éditoriale alertée |
 | Compétences | les preuves issues de tentatives signalées sont **exclues** de tout calcul futur de l'indicateur théorique ; l'indicateur est recalculé pour l'avenir, l'historique de preuves reste intact |
 | Quota | neutralisation : aucune incidence ; annulation pour sécurité : non imputable |
 | Audit | `question.safety_retracted` (auteur, motif), `attempt.question_neutralized`, `attempt.voided`, `attempt.flagged_unreliable`, `quiz_version.blocked`, `competency.evidence_excluded` |

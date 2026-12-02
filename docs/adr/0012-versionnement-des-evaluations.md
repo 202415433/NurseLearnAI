@@ -1,9 +1,8 @@
 # ADR-0012 — Versionnement des évaluations par édition
 
-**Statut** : **approuvé sous réserve** par le porteur de projet le 2026-11-29, sous réserve d'intégrer Q-D3, Q-E1
-et Q-V1 (approuvées le même jour, Q-V1 sous conditions). Elles sont **intégrées dans la présente révision** ;
-l'approbation devient définitive lorsque le porteur confirme cette intégration. Q-V1b (lien question → objectif)
-reste à approuver. Aucune mise en œuvre à ce jour.
+**Statut** : **approuvé** par le porteur de projet le 2026-11-29 (confirmation après intégration des réserves Q-D3,
+Q-E1, Q-V1 ; conformité vérifiée : voir PHASE2.3-DECISIONS-REMAINING § 5). Q-V1b et Q-V2 approuvées le même jour et
+intégrées ci-dessous. Aucune mise en œuvre à ce jour (migration 0013 non écrite).
 Prolonge [ADR-0009](0009-editions-figees-et-workflow-editorial.md) et [ADR-0010](0010-versions-de-modules-par-edition.md).
 
 ## Contexte
@@ -43,6 +42,15 @@ non reliées aux éditions, vides et non exposées.
 8. `form_snapshot` = formulaire apprenant **sans corrigé** ; aucun instantané interne de notation (le corrigé vit
    dans les options immuables de la version).
 
+9. **`question_objectives`** (Q-V1b, approuvée) : lien figé entre une **version** de question et les objectifs
+   pédagogiques applicables ; clés étrangères en RESTRICT ; `UNIQUE (question_id, objective_id)` ; l'objectif doit
+   appartenir au module (ou à la leçon) concerné, être compatible avec la juridiction et l'établissement de la
+   question ; lien immuable dès l'approbation de la version ; un objectif cité par une version approuvée devient
+   immuable. Une modification de couverture pédagogique crée une **nouvelle version** de question ; elle ne modifie
+   jamais une question figée.
+10. **Quiz obligatoire rendu invalide par un retrait (Q-V2, approuvée)** : voir ADR-0013 § « Retrait rendant un
+    quiz obligatoire invalide ».
+
 ## Alternatives
 
 - Tables parallèles `question_versions` / options versionnées : **écartée** (Q-D3 approuvée : réutilisation de
@@ -54,6 +62,7 @@ non reliées aux éditions, vides et non exposées.
 
 Migration additive qui **s'arrête** si une des douze tables d'évaluation et de compétences contient une ligne
 (aucune suppression automatique ; stratégie de conservation présentée au porteur) ; contraintes de statut et PK remplacées par une
-nouvelle migration (aucune réécriture de 0001–0012) ; 4 nouvelles tables dans 0013 (83 tables), 5 si Q-V1b option (a) est approuvée (84) ; `competency_evidence`
+nouvelle migration (aucune réécriture de 0001–0012) ; **5 nouvelles tables** dans 0013 (`quiz_versions`, `module_version_quizzes`, `question_safety_retractions`,
+`attempt_status_events`, `question_objectives` — Q-V1b approuvée), soit **84 tables** ; `competency_evidence`
 (Q-C1) relève d'une migration de 2.3.5. Juridiction des
 questions contrôlée à la validation d'édition comme pour les versions de leçon (0006).
