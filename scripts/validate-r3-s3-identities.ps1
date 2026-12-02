@@ -46,7 +46,7 @@ function Json([string]$raw) { try { return (($raw -split "`n" | Where-Object { $
 Log "NurseLearn AI — validation R3 (identités S3 / RustFS) — $(Get-Date -Format o)"
 $branch = git branch --show-current 2>$null
 Log "Git : $branch @ $(git rev-parse --short HEAD 2>$null)"
-Result "branche_r3" ($branch -like "security-r3*" -or $branch -like "phase-2.2.3[d-z]*" -or $branch -match '^phase-2\.2\.[4-9]') $branch
+Result "branche_r3" ($branch -like "security-r3*" -or $branch -like "phase-2.2.3[d-z]*" -or $branch -match '^phase-2\.(2\.[4-9]|3\.1-)') $branch
 $dirty = (git status --porcelain --untracked-files=no 2>$null | Where-Object { $_ -notmatch 'docs/validation-logs' }) -join " "
 Result "git_sans_modification_locale" ([string]::IsNullOrWhiteSpace($dirty)) $dirty
 $hist = (git diff --diff-filter=MD --name-only origin/main...HEAD -- database/schema services/api/alembic/versions 2>$null) -join " "

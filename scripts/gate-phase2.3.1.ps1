@@ -17,6 +17,7 @@
 # =============================================================================
 $ErrorActionPreference = "Continue"
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$OutputEncoding = New-Object System.Text.UTF8Encoding $false   # texte SQL transmis à psql par le tube
 $root = (Get-Location).Path
 if (-not (Test-Path "$root\compose.yaml")) { Write-Error "Lancer depuis la racine du dépôt."; exit 2 }
 $stamp = Get-Date -Format "yyyyMMdd-HHmmss"
@@ -111,8 +112,10 @@ foreach ($l in @($raw | Where-Object { $_ -like "tables_privileges|*" -or $_ -li
 Log "    (avant 0013, les colonnes de corrigé sont lisibles par nl_api : risque R2 que 0013 traite)"
 Result "aucune_publication_medicale" ((Val "metier" "editions_medicales_publiees") -eq "0") (Val "metier" "editions_medicales_publiees")
 Result "pilote_pab_en_brouillon" ((Val "metier" "pilote_pab") -eq "draft") (Val "metier" "pilote_pab")
-$verify = (docker compose exec -T postgres psql -U $PGU -d $PGDB -X -q -v ON_ERROR_STOP=1 -f /database/checks/verify_head.sql 2>&1 | ForEach-Object { "$_" }) -join " "
-Result "schema_conforme_verify_head" ($LASTEXITCODE -eq 0 -and $verify -match "OK") ($verify -replace '\s+', ' ')
+# Porte AVANT 0013 : la base doit être conforme à la tête 0012, donc vérifiée avec verify_head.sql de main (la
+# version de cette branche exige 0013 et 84 tables ; elle sert après l'application).
+$verify = (git show main:database/checks/verify_head.sql 2>$null | docker compose exec -T postgres psql -U $PGU -d $PGDB -X -q -v ON_ERROR_STOP=1 -f - 2>&1 | ForEach-Object { "$_" }) -join " "
+Result "schema_conforme_verify_head" ($LASTEXITCODE -eq 0 -and $verify -match "OK : 79 tables") ($verify -replace '\s+', ' ')
 
 # Synthèse
 Log ""; Log "================ SYNTHÈSE porte 2.3.1 ================"

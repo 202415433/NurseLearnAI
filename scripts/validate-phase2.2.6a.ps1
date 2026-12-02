@@ -72,13 +72,15 @@ if ($preCode -ne 0) {
 # -----------------------------------------------------------------------------
 $branch = git branch --show-current 2>$null
 Log "Git : $branch @ $(git rev-parse --short HEAD 2>$null)"
-Result "branche_2_2_6a" ($branch -like "phase-2.2.6a*") $branch
+$later = $branch -match '^phase-2\.3\.1-'                 # enchaîné par validate-phase2.3.1.ps1 (0013 contrôlée là)
+Result "branche_2_2_6a" ($branch -like "phase-2.2.6a*" -or $later) $branch
 $dirty = (git status --porcelain --untracked-files=no 2>$null | Where-Object { $_ -notmatch 'docs/validation-logs' }) -join " "
 Result "git_sans_modification_locale" ([string]::IsNullOrWhiteSpace($dirty)) $dirty
 $hist = (git diff --diff-filter=MD --name-only origin/main...HEAD -- database/schema services/api/alembic/versions 2>$null) -join " "
 Result "migrations_historiques_inchangees" ([string]::IsNullOrWhiteSpace($hist)) $hist
 $added = (git diff --diff-filter=A --name-only origin/main...HEAD -- database/schema services/api/alembic/versions 2>$null) -join " "
-Result "aucune_migration_ajoutee" ([string]::IsNullOrWhiteSpace($added)) $added
+$only0013 = "database/schema/0013_assessment_versioning.sql database/schema/0013_assessment_versioning_down.sql services/api/alembic/versions/0013_assessment_versioning.py"
+Result "aucune_migration_ajoutee" ([string]::IsNullOrWhiteSpace($added) -or ($later -and $added -eq $only0013)) $added
 $files = @(
     "apps\web\app\[locale]\edition\relecture\page.tsx", "apps\web\app\[locale]\edition\relecture\[kind]\[id]\page.tsx",
     "apps\web\app\[locale]\edition\relecture\[kind]\[id]\comparer\page.tsx", "apps\web\app\[locale]\edition\sources\page.tsx",
@@ -245,9 +247,10 @@ $objLost = 0
 if ($invBefore -and $invAfter) { foreach ($p in $invBefore.PSObject.Properties) { if ($p.Name -ne 'ok' -and [int]$invAfter.($p.Name) -lt [int]$p.Value) { $objLost++ } } } else { $objLost = -1 }
 Result "aucun_objet_s3_perdu" ($objLost -eq 0) "avant=$($invBefore | ConvertTo-Json -Compress) après=$($invAfter | ConvertTo-Json -Compress)"
 $rev = Psql "SELECT version_num FROM alembic_version"
-Result "migration_toujours_0012" ($rev -eq "0012_enrollment_learning_journey") $rev
+Result "migration_toujours_0012" ($rev -eq "0012_enrollment_learning_journey" -or ($later -and $rev -eq "0013_assessment_versioning")) $rev
 $tablesAfter = Psql $TABLES
-Result "toujours_79_tables" ($tablesBefore -eq "79" -and $tablesAfter -eq "79") "avant=$tablesBefore après=$tablesAfter"
+$expT = if ($later) { "84" } else { "79" }
+Result "toujours_79_tables" ($tablesBefore -eq $expT -and $tablesAfter -eq $expT) "avant=$tablesBefore après=$tablesAfter"
 $rpAfter = Psql $ROLES_PERMS
 Result "aucun_role_ni_permission_ajoutes" ($rpAfter -eq $rpBefore) "avant=[$rpBefore] après=[$rpAfter] (rôles applicatifs, permissions, attributions, rôles PostgreSQL)"
 $med = Psql "SELECT count(*) FROM program_releases r JOIN programs p ON p.id = r.program_id WHERE p.is_medical AND r.status = 'published'"

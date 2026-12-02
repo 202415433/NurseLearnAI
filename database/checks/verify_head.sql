@@ -7,7 +7,7 @@ DECLARE
 BEGIN
   SELECT count(*) INTO n_tables FROM information_schema.tables
    WHERE table_schema = 'public' AND table_type = 'BASE TABLE' AND table_name <> 'alembic_version';
-  IF n_tables <> 79 THEN RAISE EXCEPTION 'Attendu 79 tables (60 + 2 de 0004 + 4 de 0005 + 5 de 0006 + 4 de 0007 + 1 de 0010 + 3 de 0012), trouvé %', n_tables; END IF;
+  IF n_tables <> 84 THEN RAISE EXCEPTION 'Attendu 84 tables (60 + 2 de 0004 + 4 de 0005 + 5 de 0006 + 4 de 0007 + 1 de 0010 + 3 de 0012 + 5 de 0013), trouvé %', n_tables; END IF;
 
   SELECT count(*) INTO n_missing FROM unnest(ARRAY['users','roles','profiles','countries','jurisdictions','professions',
     'specialties','programs','modules','lessons','learning_objectives','competencies','learning_resources',
@@ -109,6 +109,30 @@ BEGIN
      OR NOT has_function_privilege('nl_api', 'nl_enroll(uuid,uuid,uuid,boolean)', 'EXECUTE')
      OR NOT has_function_privilege('nl_api', 'nl_learning_record(uuid,uuid,text,text,uuid)', 'EXECUTE') THEN
     RAISE EXCEPTION 'Migration 0012 non appliquée (inscriptions, progression ou privilèges non conformes)'; END IF;
+  IF to_regclass('public.quiz_versions') IS NULL OR to_regclass('public.module_version_quizzes') IS NULL
+     OR to_regclass('public.question_safety_retractions') IS NULL OR to_regclass('public.attempt_status_events') IS NULL
+     OR to_regclass('public.question_objectives') IS NULL
+     OR NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'nl_assessment_owner' AND NOT rolcanlogin AND NOT rolsuper
+                    AND NOT rolcreatedb AND NOT rolcreaterole AND NOT rolreplication AND NOT rolbypassrls AND NOT rolinherit)
+     OR EXISTS (SELECT 1 FROM pg_auth_members m WHERE m.roleid = 'nl_assessment_owner'::regrole
+                                                   OR m.member = 'nl_assessment_owner'::regrole)
+     OR has_table_privilege('nl_api', 'answers', 'SELECT') OR has_table_privilege('nl_api', 'questions', 'SELECT')
+     OR has_column_privilege('nl_api', 'answers', 'is_correct', 'SELECT')
+     OR has_column_privilege('nl_api', 'answers', 'match_key', 'SELECT')
+     OR has_column_privilege('nl_api', 'answers', 'correct_order', 'SELECT')
+     OR has_column_privilege('nl_api', 'answers', 'feedback_i18n', 'SELECT')
+     OR has_column_privilege('nl_api', 'questions', 'explanation_i18n', 'SELECT')
+     OR NOT has_column_privilege('nl_api', 'answers', 'text_i18n', 'SELECT')
+     OR has_table_privilege('nl_api', 'question_objectives', 'INSERT')
+     OR has_table_privilege('nl_api', 'exam_attempts', 'INSERT') OR has_table_privilege('nl_api', 'attempt_responses', 'INSERT')
+     OR NOT has_function_privilege('nl_api', 'nl_question_objective_set(uuid,uuid,boolean)', 'EXECUTE')
+     OR NOT has_function_privilege('nl_api', 'nl_question_retract(uuid,text)', 'EXECUTE')
+     OR EXISTS (SELECT 1 FROM pg_constraint WHERE contype = 'f' AND confdeltype IN ('c', 'n')
+                  AND conrelid::regclass::text IN ('questions','answers','question_references','quizzes','quiz_questions',
+                      'exam_attempts','attempt_responses','learning_objectives','objective_competencies','competency_assessments'))
+     OR NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'trg_exam_attempts_10_guard')
+     OR NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ck_exam_attempts_snapshot') THEN
+    RAISE EXCEPTION 'Migration 0013 non appliquée (tables, rôle nl_assessment_owner, protection des corrigés, RESTRICT ou gardes)'; END IF;
   SELECT count(*) INTO n_trg FROM pg_trigger WHERE NOT tgisinternal;
   SELECT count(*) INTO n_idx FROM pg_indexes WHERE schemaname = 'public';
 

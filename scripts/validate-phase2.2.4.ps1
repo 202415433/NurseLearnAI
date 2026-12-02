@@ -51,7 +51,7 @@ function Json([string]$raw) { try { return (($raw -split "`n" | Where-Object { $
 Log "NurseLearn AI — validation 2.2.4 (inscriptions pédagogiques et parcours apprenant) — $(Get-Date -Format o)"
 $branch = git branch --show-current 2>$null
 Log "Git : $branch @ $(git rev-parse --short HEAD 2>$null)"
-Result "branche_2_2_4" ($branch -like "phase-2.2.4*" -or $branch -match '^phase-2\.2\.[5-9]') $branch
+Result "branche_2_2_4" ($branch -like "phase-2.2.4*" -or $branch -match '^phase-2\.(2\.[5-9]|3\.1-)') $branch
 $dirty = (git status --porcelain --untracked-files=no 2>$null | Where-Object { $_ -notmatch 'docs/validation-logs' }) -join " "
 Result "git_sans_modification_locale" ([string]::IsNullOrWhiteSpace($dirty)) $dirty
 $hist = (git diff --diff-filter=MD --name-only origin/main...HEAD -- database/schema services/api/alembic/versions 2>$null) -join " "
@@ -221,9 +221,11 @@ $wAfter = (docker compose --profile media ps --format '{{.State}}/{{.Health}}' m
 Result "sauvegarde_concurrente_refusee" ([bool]$held -and $concCode -eq 3 -and $wAfter -match '^running/healthy' -and $wBefore -eq $wAfter) "verrou tenu=$([bool]$held) ; code=$concCode ; worker $wBefore -> $wAfter (non interrompu)"
 docker compose --profile media up -d --wait 2>&1 | Out-Null
 $rev = Psql "SELECT version_num FROM alembic_version"
-Result "migration_0012_appliquee" ($rev -eq "0012_enrollment_learning_journey") $rev
+# 2.3.1 : 0013 appliquée par-dessus 0012 (contrôlée par validate-phase2.3.1.ps1) ; 0012 reste exigée partout ailleurs.
+Result "migration_0012_appliquee" ($rev -eq "0012_enrollment_learning_journey" -or ($branch -match '^phase-2\.3\.1-' -and $rev -eq "0013_assessment_versioning")) $rev
 $verify = (docker compose exec -T postgres psql -U $PGU -d $PGDB -X -q -v ON_ERROR_STOP=1 -f /database/checks/verify_head.sql 2>&1 | ForEach-Object { "$_" }) -join " "
-Result "verify_head_79_tables" ($verify -match "OK : 79 tables") (($verify -replace '\s+', ' ').Trim())
+$expTables = if ($rev -eq "0013_assessment_versioning") { 84 } else { 79 }
+Result "verify_head_79_tables" ($verify -match "OK : $expTables tables") (($verify -replace '\s+', ' ').Trim())
 $lock = Psql "SELECT bool_and(position('FOR NO KEY UPDATE' IN prosrc) > 0 AND position('FOR NO KEY UPDATE' IN prosrc) < position('lesson_version_media' IN prosrc)) FROM pg_proc WHERE proname IN ('nl_media_attach','nl_media_detach')"
 Result "e1_1_verrou_de_version_en_tete" ($lock -eq "t") $lock
 $writes = Psql "SELECT count(*) FROM unnest(ARRAY['enrollments','student_progress','learning_events','enrollment_status_events','program_release_retractions','program_enrollment_policies']) t, unnest(ARRAY['INSERT','UPDATE','DELETE','TRUNCATE']) p WHERE has_table_privilege('nl_api', t, p)"

@@ -44,7 +44,7 @@ function NewSecret { $b = New-Object byte[] 24; [System.Security.Cryptography.Ra
 Log "NurseLearn AI — validation D14 (rôles PostgreSQL) — $(Get-Date -Format o)"
 $branch = git branch --show-current 2>$null
 Log "Git : $branch @ $(git rev-parse --short HEAD 2>$null)"
-Result "branche_d14" ($branch -like "security-d14*" -or $branch -like "security-r3*" -or $branch -like "phase-2.2.3[d-z]*" -or $branch -match '^phase-2\.2\.[4-9]') $branch
+Result "branche_d14" ($branch -like "security-d14*" -or $branch -like "security-r3*" -or $branch -like "phase-2.2.3[d-z]*" -or $branch -match '^phase-2\.(2\.[4-9]|3\.1-)') $branch
 $dirty = (git status --porcelain --untracked-files=no 2>$null | Where-Object { $_ -notmatch 'docs/validation-logs' }) -join " "
 Result "git_sans_modification_locale" ([string]::IsNullOrWhiteSpace($dirty)) $dirty
 $hist = (git diff --diff-filter=MD --name-only origin/main...HEAD -- database/schema 2>$null) -join " "
@@ -138,7 +138,7 @@ Result "migration_0009_appliquee" ($rev -match '^(0009|00[1-9][0-9])_') $rev
 $migrate = (docker compose ps -a migrate --format "{{.ExitCode}}" 2>$null | Select-Object -First 1)
 Result "migrations_par_le_conteneur_migrate" ("$migrate".Trim() -eq "0") "code de sortie=$migrate"
 $verify = (docker compose exec -T postgres psql -U $PGU -d $PGDB -X -q -v ON_ERROR_STOP=1 -f /database/checks/verify_head.sql 2>&1 | Out-String)
-Result "schema_tete_verifie_avec_d14" ($verify -match "OK : 7[569] tables") (($verify -split "`n" | Select-String "OK :|ERR|ERREUR|EXCEPTION") -join " ")
+Result "schema_tete_verifie_avec_d14" ($verify -match "OK : (7[569]|84) tables") (($verify -split "`n" | Select-String "OK :|ERR|ERREUR|EXCEPTION") -join " ")
 
 $roles = Psql "SELECT string_agg(rolname || ':' || rolsuper || '/' || rolcreatedb || '/' || rolcreaterole || '/' || rolbypassrls || '/' || rolcanlogin, ' ' ORDER BY rolname) FROM pg_roles WHERE rolname IN ('nl_owner', 'nl_api', 'nl_media_scanner')"
 Result "roles_sans_privilege" ($roles -eq "nl_api:false/false/false/false/true nl_media_scanner:false/false/false/false/true nl_owner:false/false/false/false/false") $roles
@@ -152,7 +152,9 @@ $secdefD14 = "nl_media_reserve=false/true nl_media_scanner_audit=false/true nl_m
 $secdef0010 = "nl_media_attach=false/true nl_media_detach=false/true nl_media_reserve=false/true nl_media_scanner_audit=false/true nl_media_scanner_identity=false/true nl_media_scanner_provision=false/true nl_media_set_legal_hold=false/true nl_media_usage_row=false/true"
 # 0012 (2.2.4) : + cinq fonctions contrôlées des inscriptions, même verrouillage (inventaire exact).
 $secdef0012 = "nl_enroll=false/true nl_enrollment_transition=false/true nl_learning_record=false/true nl_media_attach=false/true nl_media_detach=false/true nl_media_reserve=false/true nl_media_scanner_audit=false/true nl_media_scanner_identity=false/true nl_media_scanner_provision=false/true nl_media_set_legal_hold=false/true nl_media_usage_row=false/true nl_program_set_enrollment_policy=false/true nl_release_retract=false/true"
-Result "security_definer_verrouillees" ($secdef -ceq $secdefD14 -or ($secdef -ceq $secdef0010 -and $rev -match '^(0010|0011)_') -or ($secdef -ceq $secdef0012 -and $rev -match '^(001[2-9]|00[2-9][0-9])_')) $secdef
+# 0013 (2.3.1) : + trois fonctions contrôlées (liens d'objectifs, retrait de sécurité, cascade de publication).
+$secdef0013 = "nl_enroll=false/true nl_enrollment_transition=false/true nl_learning_record=false/true nl_media_attach=false/true nl_media_detach=false/true nl_media_reserve=false/true nl_media_scanner_audit=false/true nl_media_scanner_identity=false/true nl_media_scanner_provision=false/true nl_media_set_legal_hold=false/true nl_media_usage_row=false/true nl_program_set_enrollment_policy=false/true nl_publish_cited_quiz_versions=false/true nl_question_objective_set=false/true nl_question_retract=false/true nl_release_retract=false/true"
+Result "security_definer_verrouillees" (($secdef -ceq $secdef0013 -and $rev -match '^0013_') -or $secdef -ceq $secdefD14 -or ($secdef -ceq $secdef0010 -and $rev -match '^(0010|0011)_') -or ($secdef -ceq $secdef0012 -and $rev -match '^0012_')) $secdef
 $privs = Psql "SELECT (SELECT count(*) FROM pg_class c WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p', 'v') AND (has_table_privilege('nl_api', c.oid, 'TRUNCATE') OR has_table_privilege('nl_api', c.oid, 'TRIGGER') OR has_table_privilege('nl_api', c.oid, 'REFERENCES'))) || ' ' || has_schema_privilege('nl_api', 'public', 'CREATE') || ' ' || has_database_privilege('nl_api', current_database(), 'TEMPORARY') || ' ' || has_table_privilege('nl_api', 'media_scan_events', 'INSERT') || ' ' || has_table_privilege('nl_api', 'media_usage', 'UPDATE') || ' ' || has_table_privilege('nl_api', 'role_permissions', 'INSERT') || ' ' || has_table_privilege('nl_api', 'audit_logs', 'DELETE') || ' ' || has_column_privilege('nl_api', 'media_assets', 'clean_key', 'UPDATE')"
 Result "privileges_api_minimaux" ($privs -eq "0 false false false false false false false") "TRUNCATE/TRIGGER/REFERENCES, CREATE, TEMP, verdicts, quotas, permissions, audit, clean_key = $privs"
 

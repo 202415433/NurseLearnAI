@@ -80,6 +80,7 @@ MIGRATIONS = [
     "0010_media_editorial_permissions",
     "0011_media_attach_version_lock",
     "0012_enrollment_learning_journey",
+    "0013_assessment_versioning",
 ]
 
 

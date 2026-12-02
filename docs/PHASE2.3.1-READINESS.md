@@ -1,10 +1,13 @@
 # Phase 2.3.1 — Préparation de la migration 0013 (audit, plan, protection des corrigés, tests)
 
-> **Statut : préparation seulement.** La migration 0013 n'est **ni écrite ni exécutée** ; aucun rôle PostgreSQL
-> n'est créé ; aucun moteur de notation n'est implémenté. Audit initial sur `main` `b13d1b2` ; document
-> actualisé le 2026-12-02 sur `main` `dc66f83` (2.2.6-a intégrée, #26), tête Alembic
-> `0012_enrollment_learning_journey`, 79 tables. Traçabilité : [PHASE2.3.1-TRACEABILITY](PHASE2.3.1-TRACEABILITY.md). Modèle cible : [PHASE2.3-DATA-MODEL](PHASE2.3-DATA-MODEL.md) ; décisions :
-> [PHASE2.3-DECISIONS-REMAINING](PHASE2.3-DECISIONS-REMAINING.md) ; sécurité : [PHASE2.3-SECURITY](PHASE2.3-SECURITY.md).
+> **Statut (mis à jour) : migration 0013 écrite et testée localement** sur la branche non poussée
+> `phase-2.3.1-assessment-model` ; passage Windows complet en attente (`scripts/validate-phase2.3.1.ps1`). Le
+> présent document reste la **préparation** (audit, plan, matrice cible) ; l'état **effectif** après 0013 est au
+> § 4.6, les écarts au plan dans [PHASE2.3.1-TRACEABILITY § 5](PHASE2.3.1-TRACEABILITY.md), la validation dans
+> [VALIDATION-PHASE2.3.1](VALIDATION-PHASE2.3.1.md). Audit initial sur `main` `b13d1b2`, actualisé sur `dc66f83`
+> puis `57f9b87` (tête `0012_enrollment_learning_journey`, 79 tables). Modèle cible :
+> [PHASE2.3-DATA-MODEL](PHASE2.3-DATA-MODEL.md) ; décisions : [PHASE2.3-DECISIONS-REMAINING](PHASE2.3-DECISIONS-REMAINING.md) ;
+> sécurité : [PHASE2.3-SECURITY](PHASE2.3-SECURITY.md).
 
 ## 1. Méthode de l'audit
 
@@ -212,7 +215,31 @@ possède plus rien. **Q-S3 APPROUVÉE le 2026-11-29** : 0013 créera ce rôle (a
 non créé à ce jour.**
 Elle ne change rien à R2/A13 : la confiance dans `nl.actor_id` demeure (§ 4.4).
 
-## 5. Plan de la migration 0013 (non écrite)
+### 4.6 Privilèges EFFECTIFS après 0013 (2.3.1) — distincts de la matrice future du § 4.5
+
+La matrice du § 4.5 décrit les privilèges **futurs** de `nl_assessment_owner`, liés aux fonctions F1–F9. Aucune de
+ces fonctions n'est créée en 2.3.1 (autorisation du 2026-12-02 : invariants seulement, aucun privilège anticipé).
+Les privilèges effectifs après 0013 sont donc :
+
+| Rôle | Objet | Privilège effectif | Vérification |
+|---|---|---|---|
+| `nl_assessment_owner` | — | **aucun** : NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS, sans mot de passe, sans appartenance, ne possède aucun objet, aucun privilège reçu | `test_s40_s41_s42`, `verify_head`, `post_2_3_1.sql` |
+| `nl_api` | `answers` | SELECT de colonnes `id`, `question_id`, `position`, `text_i18n` seulement (plus de SELECT de table) | `test_s01_s02`, `verify_head` |
+| `nl_api` | `questions` | SELECT de toutes les colonnes **sauf** `explanation_i18n` | idem |
+| `nl_api` | 5 nouvelles tables | SELECT seulement | `post_2_3_1.sql` |
+| `nl_api` | `questions`, `answers`, `question_references`, `quizzes`, `quiz_questions`, `exam_attempts`, `attempt_responses`, 5 nouvelles tables | **aucune** écriture (INSERT, UPDATE, DELETE, TRUNCATE) | `test_s09`, `post_2_3_1.sql` |
+| `nl_api` | `nl_question_objective_set(uuid, uuid, boolean)` | EXECUTE (M1 : liens de brouillon, contrôlés et journalisés) | `test_s34_s35` |
+| `nl_api` | `nl_question_retract(uuid, text)` | EXECUTE (`content:review` ou `content:publish` dans la portée ; ne lit aucun corrigé) | `test_s14_s39` |
+| `nl_api` | `nl_publish_cited_quiz_versions(uuid)` | EXECUTE (appelée par le déclencheur de publication ; sans effet hors version de module publiée) | `test_api_connection_publishes_…` |
+| `nl_api` | `nl_quiz_version_validity(uuid)` | EXECUTE (SECURITY INVOKER : ne contourne aucun droit) | `test_s14_s39` |
+| PUBLIC | les 4 fonctions | **aucun** EXECUTE | `test_postgres_roles`, `post_2_3_1.sql` |
+
+Les trois nouvelles fonctions SECURITY DEFINER appartiennent à `nl_owner`, avec `SET search_path = public, pg_temp`
+(convention D14) : elles portent sur des données sans corrigé. La première fonction lisant un corrigé (F4, 2.3.2)
+appartiendra à `nl_assessment_owner` ; `nl_enforce_ownership()` (exécutée à la fin de chaque migration) devra alors
+l'exclure explicitement, sinon elle la réattribuerait à `nl_owner`. R2, A13 et Q-S5 restent **ouverts**.
+
+## 5. Plan de la migration 0013 (écrite en 2.3.1 ; écarts : TRACEABILITY § 5)
 
 Fichiers prévus : `database/schema/0013_assessment_versioning.sql`, `…_down.sql`,
 `services/api/alembic/versions/0013_assessment_versioning.py`, `database/checks/verify_head.sql` (mis à jour).
@@ -261,7 +288,7 @@ suppression de données) ; sinon supprime les objets ajoutés, rétablit les con
 
 Aucune autre modification du périmètre approuvé (5 tables, 84 au total, réutilisation Phase 1).
 
-## 6. Tests SQL proposés pour 0013 (non écrits)
+## 6. Tests SQL de 0013 (écrits : `database/tests/test_assessment_0013.py`, 37 tests regroupant les cas)
 
 Fichier prévu : `database/tests/test_assessment_0013.py` (pytest + psycopg, base réelle, deux connexions pour la
 concurrence, rôle `nl_api` en LOGIN de test comme `test_postgres_roles.py`). Correspondance avec les exigences :
@@ -367,7 +394,9 @@ Si une condition échoue, le lot 2.3.1 s'arrête.
 
 ## 9. GO/NO-GO pour 2.3.1
 
-**NO-GO** tant que les conditions opérationnelles O-1 à O-11 ne sont pas toutes satisfaites et que la proposition
-d'écriture des liens `question_objectives` (§ 4.5) n'est pas tranchée. Ensuite : **GO** pour
-`phase-2.3.1-assessment-model`, limitée à 0013, à ses fonctions SQL F1–F9 (invariants, tentatives, notation) et à
-ses tests SQL ; **aucun** point d'accès API (2.3.2), **aucun** écran (2.3.3, 2.3.4), aucune publication médicale.
+Conditions O-1 à O-11 : porte `scripts/gate-phase2.3.1.ps1` réussie sous Windows le 2026-12-02 (29/29 ; douze
+tables vides, 0012, une tête, 79 tables), sauvegarde vérifiée et restauration isolée conformes ; autorisation
+conditionnelle d'implémentation donnée le 2026-12-02 ; question des liens `question_objectives` tranchée (M1).
+**GO limité** : migration 0013, invariants et tests SQL, sur la branche locale ; l'application à la base Windows
+est faite par `scripts/validate-phase2.3.1.ps1` après re-confirmation immédiate. **Aucun push, aucune PR, aucune
+fusion** sans autorisation explicite ; aucun point d'accès API, aucun écran, aucune publication médicale.

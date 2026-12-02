@@ -1,0 +1,128 @@
+# Validation — Phase 2.3.1 (modèle d'évaluation versionné, migration 0013)
+
+> **Branche locale `phase-2.3.1-assessment-model`, non poussée.** Aucune PR, aucune fusion. La phase 2.3.1 n'est
+> **pas** intégrée dans `main`. Ce document consigne les résultats **réellement obtenus** ; le passage Windows
+> complet (`scripts/validate-phase2.3.1.ps1`) est **en attente** au moment de sa rédaction, et sa section (§ 6)
+> sera complétée avec les chiffres du journal, jamais par anticipation.
+> Base : `main` `57f9b87` (tête `0012`, 79 tables). Traçabilité : [PHASE2.3.1-TRACEABILITY](PHASE2.3.1-TRACEABILITY.md) ;
+> préparation et privilèges : [PHASE2.3.1-READINESS](PHASE2.3.1-READINESS.md) (§ 4.6 : état effectif).
+
+## 1. Périmètre livré
+
+Migration `0013_assessment_versioning` (SQL de montée et de descente, révision Alembic), exactement **5 nouvelles
+tables** (`quiz_versions`, `module_version_quizzes`, `question_safety_retractions`, `attempt_status_events`,
+`question_objectives`), **84 tables** au total ; aucune migration historique modifiée.
+
+| Domaine | Livré |
+|---|---|
+| Garde d'entrée | refus si l'une des douze tables d'évaluation ou de compétences contient une ligne (`nl:data_present`) |
+| Versions de questions (M13) | lignée, numéro, filiation, juridiction, SHA-256, workflow à 5 états, relecteur ≠ auteur, un brouillon par lignée, options et sources figées, suppression des seuls brouillons |
+| Formats (M16) | QCU, QCM, Vrai/Faux, Association (1 à 8 paires) ; doublons refusés ; média par la chaîne antivirus (`clean` exigé) ; réponse courte reportée |
+| Versions de quiz (M14) | politique figée (seuil en centièmes de point de pourcentage 1–10 000, tentatives 1–20, durée, mélange, minimum de questions valides, objectifs essentiels) ; colonnes Phase 1 inertes ; Q-M1 |
+| Chaîne pédagogique (M15) | édition → version de module → version de quiz → versions de question → options ; versions approuvées seulement ; juridiction, établissement, sources vérifiées pour un programme médical ; publication en cascade par une fonction contrôlée |
+| Objectifs (M17, M1) | `question_objectives` par `nl_question_objective_set` (aucune écriture directe), objectifs cités immuables, couverture des objectifs essentiels |
+| Tentatives (M18) | inscription active, édition citée, prérequis, quota, numéro de tentative, une seule en cours, graphe des transitions, tentatives closes immuables, réponses gelées, journal en ajout seul, `form_snapshot` sans corrigé |
+| Retraits (M19) | `nl_question_retract` : motif, audit sans motif, ajout seul, validité recalculée, blocage Q-V2 des nouvelles tentatives |
+| Corrigés (M21) | `nl_api` ne lit plus `is_correct`, `match_key`, `correct_order`, `feedback_i18n`, `explanation_i18n` |
+| Rôle (M20) | `nl_assessment_owner` créé sans aucun privilège ni objet |
+| Contrat numérique (M23) | `nl_assessment_passed`, `nl_assessment_display_bp`, `nl_assessment_question_units` ; PPCM 840, `bigint` |
+| Clés étrangères (M2) | 20 clés converties en RESTRICT (matrice : TRACEABILITY § 2.2) |
+
+**Non livré, conformément à l'autorisation** : moteur de notation, endpoints de passage, éditeur de quiz,
+compétences évaluées, fonctions F1–F5 et F7–F9. Les écarts au plan de préparation sont listés dans
+TRACEABILITY § 5 et **demandent une approbation explicite** (reports EX-16, EX-20, EX-24, EX-28, EX-29, EX-32,
+EX-33).
+
+## 2. Constats et corrections pendant le développement
+
+| Constat | Correction |
+|---|---|
+| Une fonction SQL référençait `question_objectives` avant sa création | tables créées en tête (section 2bis) |
+| Comparaison d'ensembles de clés JSON contournable par un objet vide | comparaison `IS DISTINCT FROM` |
+| `GET DIAGNOSTICS` vers un booléen | compteur entier |
+| **25 tests API en échec** : les déclencheurs s'exécutent avec les droits de `nl_api` lors d'une publication (lecture de colonnes de corrigé par `questions.*`, `FOR SHARE` sans UPDATE) | colonnes explicites, plus de `FOR SHARE` dans la validation de version de module, cascade de publication déplacée dans la fonction contrôlée `nl_publish_cited_quiz_versions` ; test de non-régression par une connexion `nl_api` réelle |
+| Ancien test insérant une question approuvée directement | réécrit par le workflow (même invariant, plus strict) |
+| Test de chaîne de révisions (`test_migrations.py`) attendant la tête 0012 | tête 0013 et chaîne étendue |
+| Scripts Windows enchaînés attendant 0012 / 79 tables | adaptés (§ 5), seulement sur la branche 2.3.1 |
+
+## 3. Résultats locaux (conteneur de développement, PostgreSQL 16 réel, Redis réel)
+
+| Suite | Résultat |
+|---|---|
+| `database/tests` (dont `test_assessment_0013.py`, 37 tests) | **258 réussis, 0 échec** |
+| `services/api/tests` (application connectée en `nl_api`) | **167 réussis**, 113 ignorés (RustFS et ClamAV absents de ce conteneur : exécutés par le passage Windows) |
+| Ruff (lint, format), mypy | sans erreur |
+| Séquence Alembic du job CI : upgrade, `verify_head`, idempotence, données deux fois, downgrade base (`verify_base`), réapplication | conforme |
+| Descente 0013 puis comparaison `pg_dump` avec 0012 | **identique** |
+| `post_2_3_1.sql` sur la base locale | 17 tables vides, rôle sans privilège, corrigés illisibles, aucune écriture `nl_api`, aucune clé `c`/`n` protégée, tout à `nl_owner` |
+
+Inventaire après 0013 (local) : 225 clés étrangères, 220 index, 135 déclencheurs, 142 fonctions, 16 SECURITY
+DEFINER (avant : 200, 196, 102, 102, 13).
+
+## 4. Porte et sauvegarde avant 0013 (Windows, 2026-12-02)
+
+- `scripts/gate-phase2.3.1.ps1` : **29 / 29** (douze tables à 0 ligne, 0012, une tête, 79 tables, inventaire
+  initial, audit des privilèges) — journal `gate-2.3.1-20261202-145856.log`.
+- `scripts/backup-restore-media.ps1` : archive chiffrée vérifiée, altération et mauvaise clé refusées,
+  restauration isolée conforme, worker repris, base de travail inchangée — `backup-restore-20261202-152619.json`.
+- La porte a ensuite été adaptée pour vérifier une base 0012 avec le `verify_head.sql` de `main` (celui de la
+  branche exige 0013) ; elle est relancée automatiquement par `validate-phase2.3.1.ps1`.
+
+## 5. Scripts
+
+- **`scripts/validate-phase2.3.1.ps1`** (nouveau) : porte ; contrôles Git ; fenêtre de maintenance (arrêt des
+  écrivains, re-confirmation, sauvegarde avec `verify_head` de 0012, re-confirmation des compteurs, application
+  par le conteneur `migrate`, **aucun downgrade** en cas d'échec) ; `post_2_3_1.sql` ; sondes adversariales en
+  connexion `nl_api` réelle ; tests SQL 2.3.1 ; chaîne `validate-phase2.2.6a.ps1` (2.2.4 → … → 1.2 : 29, 22 et
+  24 parcours, axe, pytest, Ruff, mypy, ESLint, Prettier, TypeScript, build, ClamAV réel, EICAR, R3, D14,
+  sauvegardes dont `sauvegarde_worker_arrete_non_redemarre`) ; npm audit, pip-audit ; sauvegarde et restauration
+  après 0013 ; intégrité.
+- **`database/checks/post_2_3_1.sql`** (nouveau, lecture seule).
+- **`scripts/backup-restore-media.ps1`** : paramètre facultatif `-ChecksDir` (dossier du `verify_head.sql` appliqué
+  à la base restaurée) ; comportement par défaut inchangé.
+- **Scripts enchaînés** (adaptation compatible, sans affaiblissement) : motifs de branche étendus à
+  `phase-2.3.1-` ; 84 tables et révision 0013 acceptées **uniquement** sur la branche 2.3.1 (2.2.4, 2.2.6-a) ou
+  en plus des valeurs historiques (2.2.3-a/c/e, D14) ; inventaire SECURITY DEFINER exact `$secdef0013` exigé
+  quand la révision est 0013 (et l'inventaire 0012 n'est plus accepté qu'en révision 0012) ; seule addition de
+  migration autorisée sur la branche 2.3.1 : les trois fichiers 0013.
+- **CI** : aucun job ajouté ni retiré ; les nouveaux tests s'exécutent dans les jobs existants (« Schéma
+  PostgreSQL » : `database/tests` ; « Alembic réel » : `verify_head` 84 tables ; chaîne de révisions).
+
+## 6. Passage Windows officiel
+
+**En attente.** À exécuter par le porteur de projet, sur la branche synchronisée, pile démarrée :
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\validate-phase2.3.1.ps1
+```
+
+Les résultats (nombre de contrôles, échecs, journaux, archives) seront reportés ici et dans la matrice de
+traçabilité, sans anticipation.
+
+## 7. Risques résiduels
+
+Aucun risque n'est fermé par 2.3.1.
+
+| Risque | État |
+|---|---|
+| R1 — Migrations exécutées avec des privilèges élevés | Conservé |
+| R2 — Lecture large des tables par l'API ; identité déclarée `nl.actor_id` | Conservé (**ouvert**) ; **réduit** pour les corrigés : plus aucune colonne de corrigé lisible par `nl_api` |
+| R3-1 à R3-4 | Conservés |
+| D3-2, D3-4, D3-5, D3-7 | Conservés |
+| E2-1 | Conservé |
+| E3-1, E3-2, E3-4 | Conservés |
+| E3-3 — Sauvegarde non atomique entre base et objets | **Conservé (ouvert)** : l'arrêt des écrivains pendant la fenêtre de 0013 n'en fait pas une sauvegarde atomique |
+| L6, L7, L8, L10, L11 | Conservés |
+| L9 | Résolu (28/11), inchangé |
+| A1 à A18 ([PHASE2.3-SECURITY](PHASE2.3-SECURITY.md) § 7) | Conservés ; A13 (identité déclarée) et Q-S5 **ouverts** ; A14 (oracle) couvert par S-19/S-25 sans être fermé |
+| W1 à W8 | Conservés |
+| D9 (MFA), D10 (validation médicale indépendante) | Conservés — bloquent toute publication réelle |
+| ENC-01 | Conservé (non bloquant) |
+| Audit de sécurité externe | Conservé (bloquant) |
+| **Nouveau — EV-1** : `nl_enforce_ownership()` réattribuera à `nl_owner` toute fonction de `nl_assessment_owner` | à traiter en 2.3.2 avant la première fonction sensible |
+| **Nouveau — EV-2** : écritures de tentatives réservées aux sessions privilégiées tant que F1–F5 n'existent pas | sans effet en 2.3.1 (aucune voie applicative) ; à lever en 2.3.2 |
+
+## 8. Conditions avant production
+
+Inchangées et non remplies (D9, D10, audit externe, R3, D3-2/D3-4, E3-1 à E3-3, L1, AIPD). Le projet **n'est pas
+prêt pour la production** ; aucune publication médicale réelle ; pilote PAB en brouillon.

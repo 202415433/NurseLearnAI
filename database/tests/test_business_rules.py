@@ -94,15 +94,36 @@ def test_reviewer_cannot_review_own_content_even_if_habilitated(db, make_lesson,
     )
 
 
-def test_question_and_simulation_reviewers_are_checked(db, make_user, make_reviewer, specialty_id):
-    outsider = make_user()
-    q = (
-        f"INSERT INTO questions (type, specialty_id, level, difficulty, stem_i18n, explanation_i18n, status, reviewed_by, "
-        f"reviewed_at) VALUES ('true_false', '{specialty_id}', 'beginner', 1, '{{\"fr\":\"?\"}}', '{{\"fr\":\"!\"}}', "
-        f"'approved', '{{r}}', now())"
+def test_question_and_simulation_reviewers_are_checked(db, make_user, make_reviewer, grant_role, specialty_id):
+    # Depuis 0013 (Q-E1), une version de question naît en brouillon et n'atteint « approved » que par le
+    # workflow : l'invariant historique (relecteur habilité exigé) y est vérifié, sans être affaibli.
+    outsider, author, reviewer = make_user(), make_user(), make_reviewer()
+    grant_role(author, "instructor")
+    qid = new_id()
+    db.sql(
+        f"INSERT INTO questions (id, type, specialty_id, level, difficulty, stem_i18n, explanation_i18n, author_id) "
+        f"VALUES ('{qid}', 'true_false', '{specialty_id}', 'beginner', 1, '{{\"fr\":\"?\"}}', '{{\"fr\":\"!\"}}', '{author}')"
     )
-    assert "non habilité" in db.fails(q.replace("{r}", outsider))
-    db.sql(q.replace("{r}", make_reviewer()))
+    db.sql(
+        f"INSERT INTO answers (question_id, position, text_i18n, is_correct) VALUES "
+        f"('{qid}', 0, '{{\"fr\":\"Vrai\"}}', true), ('{qid}', 1, '{{\"fr\":\"Faux\"}}', false)"
+    )
+    # Trace de relecture forgée sur un brouillon : refusée.
+    assert "trace de relecture" in db.fails(
+        f"UPDATE questions SET reviewed_by = '{outsider}', reviewed_at = now() WHERE id = '{qid}'"
+    )
+
+    def tx(actor: str, sql: str) -> str:
+        return f"BEGIN; SELECT set_config('nl.actor_id', '{actor}', true); {sql}; COMMIT;"
+
+    db.sql(tx(author, f"UPDATE questions SET status = 'medical_review' WHERE id = '{qid}'"))
+    approve = f"UPDATE questions SET status = 'approved', next_review_due = current_date + 365 WHERE id = '{qid}'"
+    assert "content:review" in db.fails(tx(outsider, approve))
+    db.sql(tx(reviewer, approve))
+    assert (
+        db.sql(f"SELECT status || ':' || (reviewed_by = '{reviewer}') FROM questions WHERE id = '{qid}'")
+        == "approved:true"
+    )
     s = (
         f"INSERT INTO clinical_simulations (code, specialty_id, level, title_i18n, virtual_patient, scenario, max_score, "
         f"status, reviewed_by, reviewed_at) VALUES ('s-{new_id()[:8]}', '{specialty_id}', 'beginner', '{{\"fr\":\"S\"}}', "

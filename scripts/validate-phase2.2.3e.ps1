@@ -69,7 +69,7 @@ function HttpCode([string]$uri, [hashtable]$headers = @{}) {
 Log "NurseLearn AI — validation 2.2.3-e, étape $Stage (médias : rattachement, conservation, FreshClam, interfaces) — $(Get-Date -Format o)"
 $branch = git branch --show-current 2>$null
 Log "Git : $branch @ $(git rev-parse --short HEAD 2>$null)"
-Result "branche_2_2_3d" ($branch -like "phase-2.2.3[d-z]*" -or $branch -match '^phase-2\.2\.[4-9]') $branch
+Result "branche_2_2_3d" ($branch -like "phase-2.2.3[d-z]*" -or $branch -match '^phase-2\.(2\.[4-9]|3\.1-)') $branch
 $dirty = (git status --porcelain --untracked-files=no 2>$null | Where-Object { $_ -notmatch 'docs/validation-logs' }) -join " "
 Result "git_sans_modification_locale" ([string]::IsNullOrWhiteSpace($dirty)) $dirty
 $hist = (git diff --diff-filter=MD --name-only origin/main...HEAD -- database/schema services/api/alembic/versions 2>$null) -join " "
@@ -153,7 +153,7 @@ docker compose --profile media up -d 2>&1 | Out-Null
 $rev = Psql "SELECT version_num FROM alembic_version"
 Result "migration_0010_appliquee" ($rev -match '^(0010|001[1-9]|00[2-9][0-9])_') $rev
 $verify = (docker compose exec -T postgres psql -U $PGU -d $PGDB -X -q -v ON_ERROR_STOP=1 -f /database/checks/verify_head.sql 2>&1 | ForEach-Object { "$_" }) -join " "
-Result "verify_head_76_tables_0010" ($verify -match "OK : (76|79) tables") (($verify -replace '\s+', ' ').Trim())
+Result "verify_head_76_tables_0010" ($verify -match "OK : (76|79|84) tables") (($verify -replace '\s+', ' ').Trim())
 $priv = Psql "SELECT has_table_privilege('nl_api','lesson_version_media','INSERT') || ',' || has_table_privilege('nl_api','lesson_version_media','DELETE') || ',' || has_column_privilege('nl_api','media_assets','legal_hold','UPDATE') || ',' || has_table_privilege('nl_api','media_legal_hold_events','INSERT') || ',' || has_function_privilege('nl_api','nl_media_attach(uuid,uuid)','EXECUTE') || ',' || has_function_privilege('nl_api','nl_media_detach(uuid,uuid)','EXECUTE') || ',' || has_function_privilege('nl_api','nl_media_set_legal_hold(uuid,boolean,text)','EXECUTE') || ',' || has_function_privilege('public','nl_media_attach(uuid,uuid)','EXECUTE')"
 Result "api_sans_ecriture_directe_fonctions_controlees" ($priv -eq "false,false,false,false,true,true,true,false") "INSERT/DELETE rattachements, UPDATE legal_hold, INSERT journal, EXECUTE x3, PUBLIC = $priv"
 $holdRoles = Psql "SELECT string_agg(r.code, ',') FROM role_permissions rp JOIN roles r ON r.id = rp.role_id WHERE rp.permission_code = 'media:legal_hold'"

@@ -94,7 +94,7 @@ def test_revision_chain_is_linear():
     heads = [r for r in revs if not any(m.down_revision == r for m in revs.values())]
     roots = [r for r, m in revs.items() if m.down_revision is None]
     assert roots == ["0001_initial_schema"]
-    assert heads == ["0012_enrollment_learning_journey"]
+    assert heads == ["0013_assessment_versioning"]
     for r, m in revs.items():
         assert m.down_revision is None or m.down_revision in revs, r
 
@@ -104,7 +104,7 @@ def _has_vector() -> bool:
 
 
 def test_core_upgrade_downgrade_upgrade_on_postgres():
-    # Sans pgvector : 0001, 0003 à 0012 (aucune ne dépend des objets de 0002).
+    # Sans pgvector : 0001, 0003 à 0013 (aucune ne dépend des objets de 0002).
     _run_chain(
         [
             "0001_initial_schema",
@@ -118,6 +118,7 @@ def test_core_upgrade_downgrade_upgrade_on_postgres():
             "0010_media_editorial_permissions",
             "0011_media_attach_version_lock",
             "0012_enrollment_learning_journey",
+            "0013_assessment_versioning",
         ]
     )
 
@@ -139,6 +140,7 @@ def test_pgvector_revision_on_postgres():
             "0010_media_editorial_permissions",
             "0011_media_attach_version_lock",
             "0012_enrollment_learning_journey",
+            "0013_assessment_versioning",
         ]
     )
 
