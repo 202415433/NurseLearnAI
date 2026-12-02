@@ -51,7 +51,7 @@ function Json([string]$raw) { try { return (($raw -split "`n" | Where-Object { $
 Log "NurseLearn AI — validation 2.2.4 (inscriptions pédagogiques et parcours apprenant) — $(Get-Date -Format o)"
 $branch = git branch --show-current 2>$null
 Log "Git : $branch @ $(git rev-parse --short HEAD 2>$null)"
-Result "branche_2_2_4" ($branch -like "phase-2.2.4*") $branch
+Result "branche_2_2_4" ($branch -like "phase-2.2.4*" -or $branch -match '^phase-2\.2\.[5-9]') $branch
 $dirty = (git status --porcelain --untracked-files=no 2>$null | Where-Object { $_ -notmatch 'docs/validation-logs' }) -join " "
 Result "git_sans_modification_locale" ([string]::IsNullOrWhiteSpace($dirty)) $dirty
 $hist = (git diff --diff-filter=MD --name-only origin/main...HEAD -- database/schema services/api/alembic/versions 2>$null) -join " "
@@ -62,7 +62,11 @@ $expected = @(
     "database/schema/0012_enrollment_learning_journey.sql", "database/schema/0012_enrollment_learning_journey_down.sql",
     "services/api/alembic/versions/0011_media_attach_version_lock.py", "services/api/alembic/versions/0012_enrollment_learning_journey.py"
 ) | Sort-Object
-Result "seules_migrations_ajoutees_0011_0012" ($added -eq ($expected -join " ")) $added
+# Sur une étape ultérieure (2.2.5+, enchaînement par son propre script) : 0011 et 0012 sont déjà dans main ; elles
+# doivent être présentes et intactes (contrôle « migrations historiques » ci-dessus), et aucune n'est réajoutée ; les
+# migrations ajoutées sont contrôlées par le script de l'étape concernée.
+$m1112 = @($expected | Where-Object { -not (Test-Path -LiteralPath (Join-Path $root $_)) }).Count -eq 0
+Result "seules_migrations_ajoutees_0011_0012" ($(if ($branch -like "phase-2.2.4*") { $added -eq ($expected -join " ") } else { $m1112 -and $added -notmatch '001[12]_' })) $added
 $files = @(
     "services\api\app\domains\learning\access.py", "services\api\app\domains\learning\router.py", "services\api\app\domains\learning\manage.py",
     "database\tests\test_e1_1_attach_lock.py", "database\tests\test_enrollments_learning_journey.py",

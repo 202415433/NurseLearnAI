@@ -43,8 +43,33 @@ La Phase 5 (mobile) démarre dès que l'API de la Phase 2 est stable, en parall�
 | 2.2.3-a à 2.2.3-d | Intégrées (fondations 0007, téléversement, ClamAV 0008, D14 0009, R3, diffusion `media-delivery`) |
 | 2.2.3-e | Développée : 0010 (rattachement contrôlé, conservation légale), FreshClam, interfaces des médias, relais Web, 24 parcours Playwright sur la pile réelle, sauvegarde chiffrée et restauration isolée (première brique du critère « restauration de sauvegarde testée » de la Phase 7) — [validation](VALIDATION-PHASE2.2.3E.md) |
 | 2.2.3-e | Intégrée dans `main` (#21) |
-| 2.2.4 | Développée localement : E1-1 (0011), inscriptions et progression (0012), API apprenant et gestion d'établissement, D3-6, tableau de bord, catalogue, formation, leçon, 22 parcours Playwright ; validation Windows à exécuter — [validation](VALIDATION-PHASE2.2.4.md) |
-| 2.2.5 à 2.2.7, 2.3 | Planifiées — [préparation 2.3](PHASE2.3-READINESS.md) |
+| 2.2.4 | Intégrée dans `main` (#22) : E1-1 (0011), inscriptions et progression (0012), API apprenant et gestion d'établissement, D3-6, tableau de bord, catalogue, formation, leçon, 22 parcours Playwright — [validation](VALIDATION-PHASE2.2.4.md) |
+| Sécurité npm | `cross-spawn` 7.1.2 (GHSA-ghv9-86vm-4v8m), intégrée dans `main` (#25) |
+| 2.2.6-a | **Validée sous Windows (57/57) sur son périmètre révisé** (`8580fbc`, approuvé le 2026-12-02), non fusionnée : relecture, sources vérifiées, composition des **éditions**, M1/M3/M5, 29 parcours éditoriaux ; aucune migration (0012, 79 tables). Composition des versions de module, archivage et abandon depuis le Web **reportés à 2.2.6-b** — [validation](VALIDATION-PHASE2.2.6A.md) |
+| 2.2.6-b | **À développer** (non commencée) — voir ci-dessous ; **obligatoire avant 2.3.3** |
+| 2.2.5, éditeur de blocs (reste de 2.2.6), 2.2.7 | Planifiées ; la Phase 2.2.6 reste **partielle** |
+| 2.3 | Décisions documentées ; **2.3.1 non démarrée** (pas de migration 0013) ; pilote PAB toujours en brouillon — [plan 2.3](PHASE2.3-PLAN.md) |
+
+### Phase 2.2.6-b — Gestion et composition des versions pédagogiques (planifiée, non commencée)
+
+Créée le 2026-12-02 par le report approuvé de fonctionnalités prévues en 2.2.6-a. **Aucun développement à ce stade.**
+
+| Sous-lot | Contenu |
+|---|---|
+| **2.2.6-b1** Composition des versions de module | création d'un brouillon ; modification autorisée d'un brouillon ; consultation des versions existantes ; sélection des versions de leçon par langue ; organisation des leçons selon le modèle existant ; contrôles de compatibilité, de juridiction et de périmètre établissement ; ETag et `If-Match` ; protection des versions figées ; gestion des conflits de modification |
+| **2.2.6-b2** Cycle de vie des versions | archivage autorisé ; abandon selon le workflow existant ; confirmation des actions sensibles ; réauthentification si exigée ; historique et audit ; protection des versions encore référencées ; aucune suppression destructive |
+| **2.2.6-b3** Intégration et validation | tests API, unitaires Web, Playwright et adversariaux ; axe ; FR/EN ; responsive ; non-régression complète ; validation Windows ; CI 8/8 ; matrice de traçabilité |
+
+**Dépendances** : 2.2.6-b est **obligatoire avant 2.3.3** ; elle ne bloque pas intrinsèquement 2.3.1 ni 2.3.2 ;
+2.3.3 exige **2.2.6-b et 2.3.2 intégrées et validées**. Le rattachement des quiz aux versions de module reste dans
+2.3.3 ; aucune fonctionnalité d'évaluation n'est déplacée dans 2.2.6-b.
+
+### Règle de traçabilité (à partir de 2.2.6-b et 2.3.1)
+
+Chaque préparation et chaque validation comporte une matrice **exigence → fonctionnalité → fichier ou composant →
+endpoint → test → résultat → statut de livraison** (Livrée et testée · Livrée mais non testée · Reportée avec
+approbation · Non livrée · Bloquée), établie à partir du plan approuvé. Un résultat global de tests réussi ne suffit
+jamais à déclarer un périmètre complet ([plan 2.3](PHASE2.3-PLAN.md) § 6).
 
 ## Ce qui est volontairement reporté
 

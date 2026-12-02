@@ -77,7 +77,8 @@ Log "NurseLearn AI — contrôle préalable 2.2.4 (lecture seule) — $(Get-Date
 Log ""; Log ">>> 1. État du projet"
 $branch = (git branch --show-current 2>$null)
 $head = (git rev-parse --short HEAD 2>$null)
-Result "branche_active" ($branch -eq "phase-2.2.4-enrollment-learning-journey") "$branch @ $head"
+# Étape ultérieure (2.2.5+) : le contrôle préalable est relancé par le script de validation de cette étape.
+Result "branche_active" ($branch -eq "phase-2.2.4-enrollment-learning-journey" -or $branch -match '^phase-2\.2\.[5-9]') "$branch @ $head"
 $dirty = (git status --porcelain 2>$null) -join " "
 Result "copie_de_travail_propre" ([string]::IsNullOrWhiteSpace($dirty)) $dirty
 $locks = @(Get-ChildItem -Path "$root\.git" -Recurse -Filter "*.lock" -File -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName.Substring($root.Length + 1) })
@@ -174,8 +175,18 @@ $top = @(Get-Process -ErrorAction SilentlyContinue | Group-Object ProcessName | 
 Info "plus gros consommateurs (mémoire privée engagée / résidente) : $(($top | ForEach-Object { "$($_.Name) $($_.Commit)/$($_.GB) Go" }) -join ' ; ')"
 $dstats = (docker stats --no-stream --format '{{.Name}}={{.MemUsage}}' 2>&1 | ForEach-Object { "$_" })
 foreach ($l in $dstats) { if ($l -match '^nurselearn') { Info "conteneur $l" } }
+# Exclut ce contrôle ET la chaîne de ses processus parents (ex. validate-phase2.2.6a.ps1 qui l'appelle avant de
+# commencer) : seul un passage lancé DANS UN AUTRE arbre de processus est une validation concurrente.
 $me = $PID
-$concurrent = @(Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe' OR Name = 'pwsh.exe'" | Where-Object { $_.ProcessId -ne $me -and $_.CommandLine -match 'validate-(phase|d14|r3)' } | ForEach-Object { "$($_.ProcessId)" })
+$ancestors = @()
+$cursor = $me
+for ($i = 0; $i -lt 16 -and $cursor; $i++) {
+    $proc = Get-CimInstance Win32_Process -Filter "ProcessId = $cursor" -ErrorAction SilentlyContinue
+    if (-not $proc) { break }
+    $ancestors += [int]$proc.ProcessId
+    $cursor = [int]$proc.ParentProcessId
+}
+$concurrent = @(Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe' OR Name = 'pwsh.exe'" | Where-Object { [int]$_.ProcessId -notin $ancestors -and $_.CommandLine -match 'validate-(phase|d14|r3)' } | ForEach-Object { "$($_.ProcessId)" })
 $e2e = @(Get-CimInstance Win32_Process -Filter "Name = 'node.exe'" | Where-Object { $_.CommandLine -match 'playwright|vitest' } | ForEach-Object { "$($_.ProcessId)" })
 $runC = @(docker ps --format '{{.Names}} {{.Image}}' 2>$null | Where-Object { $_ -match 'mcr.microsoft.com/playwright|python:3.12-slim|node:2' })
 Result "aucune_validation_concurrente" ($concurrent.Count -eq 0 -and $e2e.Count -eq 0 -and $runC.Count -eq 0) "PowerShell=$($concurrent -join ',') ; Node e2e=$($e2e -join ',') ; conteneurs de test=$($runC -join ' | ')"
