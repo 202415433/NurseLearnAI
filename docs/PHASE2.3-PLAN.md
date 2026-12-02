@@ -83,8 +83,15 @@ de module et publication d'édition 3 à 5 jours ; sélecteur de sources 1 à 2 
 
 Ordre recommandé : 2.3.1 → 2.3.2 (indépendants de 2.2.6) ; **en parallèle**, un sous-lot 2.2.6-a limité aux
 dépendances bloquantes (relecture, composition, publication, sources) ; puis 2.3.3 ; 2.3.4 peut commencer après
-2.3.2 ; l'éditeur de blocs (reste de 2.2.6) n'est pas requis. **Aucune dépendance n'est déclarée résolue** :
-2.2.6 n'est pas développé.
+2.3.2 ; l'éditeur de blocs (reste de 2.2.6) n'est pas requis.
+
+**État au 2026-12-02** : 2.2.6-a est développé et validé sous Windows (57/57, `8580fbc`), **non fusionné**. Sous
+réserve de sa fusion, sont satisfaites les dépendances relecture (file, décision motivée, comparaison, historique),
+sources (liste, création, vérification, retrait) et composition des éditions (prérequis, contrôles, publication non
+médicale). **Non satisfaite** : la composition des **versions de module** (création et modification de brouillon,
+sélection des versions de leçon), prévue en 2.2.6-a2 mais non livrée — décision du porteur de projet requise avant
+2.3.3 ([validation 2.2.6-a](VALIDATION-PHASE2.2.6A.md) § 10). Aucune dépendance n'est déclarée résolue avant la
+fusion.
 
 ## 5. GO/NO-GO
 
