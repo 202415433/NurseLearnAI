@@ -4,7 +4,9 @@
 > `68e23a2`). **Validation Windows complète : 57 / 57, 0 échec** (passage du 2026-12-01, 22 h 38).
 > Aucune migration (tête `0012`, 79 tables), aucun rôle ni permission ajoutés. Données de test **fictives et non
 > médicales** ; aucune décision de relecture n'est une validation clinique ; aucune publication médicale.
-> Validé localement, **non fusionné** dans `main` ; projet **non prêt pour la production**.
+> **Validé localement sur son périmètre révisé**, approuvé par le porteur de projet le 2026-12-02 (§ 10) ;
+> **non fusionné** dans `main` ; projet **non prêt pour la production**. La Phase 2.2.6 dans son ensemble reste
+> **partielle** (2.2.6-b et éditeur de blocs à développer).
 > Plan : [PHASE2.2.6A-PLAN](PHASE2.2.6A-PLAN.md) · écrans : [PHASE2.2.6A-UX](PHASE2.2.6A-UX.md) · tests :
 > [PHASE2.2.6A-TEST-PLAN](PHASE2.2.6A-TEST-PLAN.md).
 
@@ -33,12 +35,12 @@ opération (paramètres de requête). Vérifié par `test_route_inventory_and_no
 (`assert len(ops) == 44`, route M3 présente) et par les contrôles `operations_editoriales_une_seule_publication`
 (2.2.2-b) et `api_quotas_lecture_seule_aucune_diffusion` (2.2.3-e) : **une seule voie de publication**, inchangée.
 
-### 1.2 Planifié mais **non livré** (écart de périmètre, voir § 10)
+### 1.2 Planifié mais **non livré** — reporté avec approbation (§ 10)
 
 | Élément du plan | État |
 |---|---|
-| Écran de composition d'une **version de module** (`modules/[id]/versions/[vid]`, création et modification de brouillon, sélection des versions de leçon par langue via `POST/PATCH /module-versions`) — prévu en a2, marqué « bloquant » pour le rattachement des quiz en 2.3.3 | **non livré** : l'interface compose des éditions à partir de versions de module **déjà approuvées** ; l'API `module-versions` existe mais n'a pas d'écran |
-| Actions `archive` et `abandon` des versions (listées parmi les endpoints réutilisés de a1) | **non exposées** dans l'interface (utilisées seulement par le nettoyage des données fictives) |
+| Écran de composition d'une **version de module** (`modules/[id]/versions/[vid]`, création et modification de brouillon, sélection des versions de leçon par langue via `POST/PATCH /module-versions`) — prévu en a2, marqué « bloquant » pour le rattachement des quiz en 2.3.3 | **reporté à 2.2.6-b1** (approuvé le 2026-12-02) : l'interface compose des éditions à partir de versions de module **déjà approuvées** ; l'API `module-versions` existe mais n'a pas d'écran |
+| Actions `archive` et `abandon` des versions (listées parmi les endpoints réutilisés de a1) | **reportées à 2.2.6-b2** (approuvé le 2026-12-02) : non exposées dans l'interface (utilisées seulement par le nettoyage des données fictives) |
 | M2 (commentaire à l'approbation), M6, M7, M8 | **reportés** (Q-W1) |
 | M4 (prévisualisation) | **non inclus** : la consultation d'une version précise (rendu des blocs par le composant du lecteur) suffit |
 | Champs de source absents (version du document, date complète) | non ajoutés (Q-W2 : aucune migration) |
@@ -187,27 +189,46 @@ Ce contrôle **quitte la liste des validations en attente** et **reste dans tout
 
 Aucun secret dans Git, aucune URL publique ni présignée.
 
-## 10. Écart de périmètre constaté avant le push
+## 10. Périmètre révisé, approuvé le 2026-12-02
 
-L'audit avant push (2026-12-02) compare le code au plan approuvé (§ 4 de
-[PHASE2.2.6A-PLAN](PHASE2.2.6A-PLAN.md)) : l'écran de **composition d'une version de module** prévu en a2
-(création et modification de brouillon, sélection des versions de leçon) **n'a pas été développé**, et les actions
-`archive`/`abandon` ne sont pas exposées. Les 40 cas du plan de test ne l'exigeaient pas ; la validation 57 / 57 reste
-exacte pour ce qui est livré. Conséquence : la dépendance de 2.3.3 envers 2.2.6 est **satisfaite pour la relecture,
-les sources et la composition des éditions**, mais **pas pour la composition des versions de module** (rattachement
-des quiz). Décision du porteur de projet requise (accepter le report ou compléter avant fusion).
+L'audit avant push (2026-12-02) a comparé le code au plan approuvé (§ 4 de [PHASE2.2.6A-PLAN](PHASE2.2.6A-PLAN.md)) et
+constaté que des éléments prévus n'avaient pas été développés. **Le porteur de projet a retenu le report (option A)
+le 2026-12-02** et préservé intégralement le code validé `8580fbc` (aucune modification fonctionnelle ni de test
+après ce commit).
+
+| Élément | Statut |
+|---|---|
+| Relecture (file filtrable, consultation, comparaison, historique, soumission, correction, approbation) | **Livrée et testée** |
+| Sources (liste, recherche, filtres, création, vérification, retrait) | **Livrée et testée** |
+| Composition des **éditions** (brouillon, versions de module approuvées, prérequis, contrôles M3, publication non médicale) | **Livrée et testée** |
+| Composition d'une **version de module** | **Reportée avec approbation** → 2.2.6-b1 |
+| Création et modification des brouillons de module depuis l'interface prévue | **Reportée avec approbation** → 2.2.6-b1 |
+| Sélection des versions de leçon par langue | **Reportée avec approbation** → 2.2.6-b1 |
+| Archivage des versions depuis le Web | **Reporté avec approbation** → 2.2.6-b2 |
+| Abandon des versions depuis le Web | **Reporté avec approbation** → 2.2.6-b2 |
+| M2, M6, M7, M8 | Reportés (Q-W1) |
+| Éditeur de blocs de leçon | Hors 2.2.6-a (reste de 2.2.6) |
+
+**Portée des preuves.** La validation **57 / 57 reste valable pour le commit fonctionnel testé** (`8580fbc`). La
+couverture **E-01 à E-40 (40 / 40) reste valable pour les exigences réellement définies dans le plan de test** ; elle
+**ne prouve pas** la livraison de fonctionnalités absentes de ce plan. Un résultat global de tests réussi ne suffit
+pas à déclarer un périmètre complet : d'où la matrice de traçabilité exigée pour les phases suivantes
+([feuille de route](06-roadmap.md), [plan 2.3](PHASE2.3-PLAN.md) § 6).
+
+**Dépendances.** 2.2.6-b est **obligatoire avant 2.3.3** ; elle ne bloque pas intrinsèquement 2.3.1 ni 2.3.2. Le
+rattachement effectif des quiz aux versions de module reste dans le périmètre de 2.3.3.
 
 ## 11. Défaut ENC-01 (non bloquant)
 
 | Élément | Constat |
 |---|---|
 | Symptôme | libellé `e2e_12 12 mÃ©dia infectÃ© (EICAR, vrai ClamAV) : bloquÃ©, …` au lieu de « média infecté … bloqué » |
-| Où | écrit tel quel dans le journal 2.2.3-e e3 (`phase2.2.3e-20261201-224223.log`, ligne 87) et relayé à l'identique par le journal 2.2.6-a (dans la console, il apparaît dans le bloc de non-régression qui suit 2.2.3-d) |
+| Où | **déjà présent dans le journal 2.2.3-e** e3 (`phase2.2.3e-20261201-224223.log`, ligne 87) ; le script 2.2.6-a le **relaie** à l'identique (dans la console, il apparaît après la ligne 2.2.3-d, mais il ne provient pas du journal 2.2.3-d) |
 | Test | **réussi** (EICAR détecté et bloqué) |
 | Lecture UTF-8 des journaux | fonctionnelle : le script 2.2.6-a relaie fidèlement une ligne déjà mal encodée à la source |
 | Portée | limitée au libellé selon les observations disponibles |
-| Cause | **à confirmer** ; hypothèse : `validate-phase2.2.3e.ps1` lit le rapport JSON de Playwright (UTF-8 sans BOM) par `Get-Content -Raw` sans `-Encoding UTF8` sous Windows PowerShell 5.1 |
-| Traitement | correction **reportée** à une maintenance ciblée ; script historique **non modifié** ; code validé `8580fbc` préservé |
+| Cause | **probable, à confirmer** : lecture `Get-Content` sans `-Encoding UTF8` dans `validate-phase2.2.3e.ps1` (rapport JSON de Playwright, UTF-8 sans BOM, lu sous Windows PowerShell 5.1) |
+| Traitement | défaut de maintenance **non bloquant** ; correction **reportée** à une maintenance ciblée ; **aucun script de validation modifié** ; code validé `8580fbc` préservé |
 
 ## 12. Risques résiduels
 
