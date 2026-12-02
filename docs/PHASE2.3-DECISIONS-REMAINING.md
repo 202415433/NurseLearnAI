@@ -148,7 +148,7 @@ signal de non-fiabilité bloquant les usages futurs. Mise en œuvre et deux sous
 | Échec d'une condition | tentative `voided`, motif `safety_retraction`, `quota_imputable = false`, événement ; version de quiz bloquée pour les nouvelles tentatives |
 | Dénominateur nul | annulation (`no_valid_question`), jamais de réussite |
 
-**Q-V1b — Lien figé question → objectif (nouvelle, en attente).** La couverture des objectifs exige un lien entre
+**Q-V1b — Lien figé question → objectif (approuvée le 2026-11-29).** La couverture des objectifs exige un lien entre
 versions de question et objectifs, prévu jusqu'ici pour 2.3.5 (Q-C2). Options : (a) table `question_objectives`
 (version de question, objectif) dans 0013 et colonne `quiz_versions.essential_objective_ids` validée par
 déclencheur — **84 tables** au lieu de 83 ; (b) colonnes tableau `objective_ids uuid[]` sur `questions` — sans clé
@@ -160,7 +160,7 @@ nouvelles tables, **84 tables**) ; contraintes : versions pédagogiques, juridic
 applicables à l'édition, intégrité référentielle, immutabilité des versions figées, absence de doublons, aucune
 suppression destructive ; aucune modification rétroactive d'une question figée. Table **non créée** à ce jour.
 
-**Q-V2 — Progression quand un quiz obligatoire devient inutilisable (nouvelle, en attente).** Si la version d'un
+**Q-V2 — Progression quand un quiz obligatoire devient inutilisable (approuvée le 2026-11-29 : blocage pédagogique sécurisé).** Si la version d'un
 quiz `required` est bloquée par un retrait, les inscriptions actives de cette édition ne peuvent plus le réussir.
 Options : (a) l'exigence reste bloquante : le module ne peut pas être terminé tant qu'une nouvelle édition n'est
 pas publiée et que l'établissement n'a pas réinscrit les apprenants (aucune migration automatique) ; (b) l'exigence
@@ -262,24 +262,32 @@ proportionnelle ; calcul exact ; affichage tronqué à deux décimales ; trois t
 comptée dès son commencement ; état `voided` (Q-A1) ; modes entraînement et évaluation ; principe de
 `assessment:view_results` ; aucune attribution de `verified_in_practice` par un quiz.
 
-## 5. Vérification de conformité des ADR (3e arbitrage, 2026-11-29)
+## 5. Vérification de conformité des ADR (3e arbitrage du 2026-11-29, revérifiée le 2026-12-02)
 
-| ADR | Réserve exigée | Intégrée ? | Où |
-|---|---|---|---|
-| 0012 | Q-D3 (réutilisation, filiation, numéro, juridiction, traductions, options propres, empreinte, protection) | oui | Décision 2, Alternatives |
-| 0012 | Q-E1 (5 états, aucune auto-approbation, aucun archivage d'une version citée) | oui | Décision 6 |
-| 0012 | Q-V1 (neutralisation, minimum, couverture, annulation non imputable, dénominateur nul) | oui | Décision 7 |
-| 0012 | Chaîne édition → module → quiz → question → options | oui | Décision 1 |
-| 0012 | Brouillon modifiable ≠ version figée | oui | Décision 6bis |
-| 0012 | Versions partagées entre éditions | oui | Décision 6ter |
-| 0012 | `form_snapshot` sans corrigé | oui | Décision 8 |
-| 0013 | Correction mathématique (`× 10 000`, 80 % ⇒ 8 000) | oui | Unités et formule |
-| 0013 | Q-A2 | oui | Décision 7, Courses |
-| 0013 | Q-V1 | oui | Décision 8 |
-| 0013 | Q-M1 | oui | Décision 5 |
-| 0013 | Bornes numériques (bigint, 200 questions, seuils 0/100 %, égalité, ±1, troncature) | oui | Bornes et types |
-| 0013 | Courses concurrentes | oui | Courses concurrentes et idempotence |
-| 0013 | Idempotence | oui | idem |
-| 0014 | 11 protections (SELECT de table, colonnes, lecture indirecte, `form_snapshot`, SECURITY DEFINER verrouillées, EXECUTE/PUBLIC, `search_path`, TEMP, oracle, accès en masse, journalisation) | oui | Protections exigées |
+| ADR | Décision approuvée | Section de l'ADR | Preuve documentaire | Réserve restante |
+|---|---|---|---|---|
+| 0012 | Q-D3 : réutilisation, filiation, numéro, juridiction, traductions, options propres, empreinte, protection | Décision 2, Alternatives | colonnes et contraintes de READINESS § 5 étape 2 ; EX-01, EX-03 | aucune |
+| 0012 | Q-E1 : 5 états, aucune auto-approbation, aucun archivage d'une version citée | Décisions 6, 6bis | garde de transition ; EX-04, EX-09 | aucune |
+| 0012 | Q-V1 : neutralisation, minimum, couverture, annulation non imputable, dénominateur nul | Décision 7 | DECISIONS § 1.5 ; EX-16 | aucune |
+| 0012 | Chaîne édition → module → quiz → question → options | Décision 1 | EX-07 | aucune |
+| 0012 | Versions partagées entre éditions | Décision 6ter | EX-09 | aucune |
+| 0012 | `form_snapshot` sans corrigé | Décision 8 | contrainte jsonb ; EX-23 | aucune |
+| 0012 | **Q-V1b** : `question_objectives` (versionnement, juridiction, établissement, intégrité, unicité, immutabilité, aucune suppression destructive) | Décision 9 | READINESS §§ 3, 5 étape 5, 5.1 ; EX-17, EX-18 | **écriture des liens de brouillon** à confirmer (READINESS § 4.5) |
+| 0013 | Formule exacte (`× 10 000`, 80 % ⇒ 8 000), bornes, types `bigint` | Unités et formule ; Bornes et types | EX-32 | aucune |
+| 0013 | Q-A2, courses concurrentes, idempotence | Décision 7 ; Courses | EX-13, EX-14, EX-33 | aucune |
+| 0013 | Q-V1 | Décision 8 | EX-16 | aucune |
+| 0013 | Q-M1 | Décision 5 | EX-19 | aucune |
+| 0013 | **Q-V2** : blocage pédagogique sécurisé (15 points) | § « Retrait rendant un quiz obligatoire invalide » | répartition SQL / ultérieur : TRACEABILITY § 4 ; EX-20 | **modalités de transfert** vers une édition corrigée : à approuver séparément (hors 2.3.1) |
+| 0014 | 11 protections | Protections exigées | EX-21 à EX-26, EX-31 | aucune |
+| 0014 | **Q-S3** : `nl_assessment_owner` (attributs, aucune appartenance, aucun `SET ROLE`, propriétaire des seules fonctions sensibles, tables à `nl_owner`) | Décision 2 | matrice exacte READINESS § 4.5 ; EX-27 à EX-30 | droits éventuels des **déclencheurs** à démontrer par S-44 |
+| 0014 | Limites (R2, A13, Q-S5) | Limites | SECURITY § 7 | **R2 et A13 ouverts** ; Q-S5 = futur lot de sécurité avant production |
+| 0015 | Principe : un quiz n'attribue jamais `verified_in_practice` | Statut, Décision 1 | EX-38 | ADR **proposé** : modalités de 2.3.5 à approuver |
 
-Aucune réserve manquante : ADR-0012, 0013 et 0014 passent au statut **approuvé** ; ADR-0015 reste **proposé**.
+Aucune réserve des 1er à 3e arbitrages n'est sans traitement : ADR-0012, 0013 et 0014 restent **approuvés** ;
+ADR-0015 reste **proposé**. Les réserves restantes ci-dessus sont des points d'implémentation ou des décisions
+d'autres lots, explicitement nommés, et non des réserves résolues par défaut.
+
+## 6. Source de référence de chaque décision
+
+Voir [PHASE2.3.1-TRACEABILITY § 1](PHASE2.3.1-TRACEABILITY.md) : chaque décision a **un** document normatif ; les
+autres documents la résument et y renvoient.

@@ -37,7 +37,7 @@ espacée (Phase 3).
 | Sous-lot | Objectifs | Dépendances | Livrables | Risques | Tests | Critères d'acceptation | GO/NO-GO |
 |---|---|---|---|---|---|---|---|
 | **2.3.0** Architecture | audit, modèle, contrats, risques, ADR | 2.2.4 fusionnée | 7 documents, 4 ADR, F3.1 et feuille de route | décisions ouvertes | relecture, CI documentaire | PR documentaire verte ; décisions du § 3 tranchées | GO fusion documentaire sur votre autorisation |
-| **2.3.1** Modèle SQL et invariants | migration additive `0013` (n° à confirmer) : colonnes, 4 tables (+1), gardes, privilèges de colonne, fonctions de tentative et de notation | 2.3.0 ; ADR-0012/0013/0014 approuvés | migration, `database/tests`, inventaire D14 | réécriture d'historique ; R2 ; A14 | T-03, T-05, T-07, T-09–T-11, T-19, T-20, T-23, T-25, T-35, T-38, T-40, T-41, T-45–T-49, T-52–T-55, T-57, T-58, T-62–T-66 | CI 8/8 ; aucune modification de 0001–0012 ; tables Phase 1 vérifiées vides | NO-GO si un invariant n'est pas garanti en SQL |
+| **2.3.1** Modèle SQL et invariants | migration additive `0013` (n° à confirmer) : colonnes, **5 tables** (dont `question_objectives`, Q-V1b ; 84 au total), rôle `nl_assessment_owner` (Q-S3), gardes, privilèges de colonne, fonctions de tentative et de notation | 2.3.0 ; ADR-0012/0013/0014 approuvés | migration, `database/tests`, inventaire D14 | réécriture d'historique ; R2 ; A14 | T-03, T-05, T-07, T-09–T-11, T-19, T-20, T-23, T-25, T-35, T-38, T-40, T-41, T-45–T-49, T-52–T-55, T-57, T-58, T-62–T-66 | CI 8/8 ; aucune modification de 0001–0012 ; tables Phase 1 vérifiées vides | NO-GO si un invariant n'est pas garanti en SQL |
 | **2.3.2** API tentatives et notation | routes apprenant, idempotence, modes de restitution | 2.3.1 | routes, tests API et de propriétés | fuite, oracle, concurrence | T-01–T-18, T-21, T-22, T-26–T-29, T-34, T-36, T-37, T-43, T-44, T-50, T-51, T-59–T-61 | aucune clé interdite dans les réponses ; double soumission = 1 résultat | NO-GO sur toute fuite |
 | **2.3.3** Interface éditoriale des quiz | banque, éditeur, relecture, versions, rattachement, retrait | 2.3.1 ; **2.3.2 intégrée et validée** ; **2.2.6-a et 2.2.6-b intégrées et validées** (relecture, composition des versions de module, § 4) | pages `edition/…` | auto-relecture ; publication médicale | T-32, T-33, T-36 ; axe | auteur ≠ relecteur démontré ; contenus fictifs seuls | NO-GO tant que les dépendances bloquantes du § 4 ne sont pas livrées |
 | **2.3.4** Interface apprenant | liste, conditions, question, revue, résultat, historique | 2.3.2 | pages `apprendre/formations/[id]/…` | fuite par hydratation ; accessibilité | T-14, T-30, T-31, T-39, T-42 ; Playwright + axe FR/EN | WCAG 2.2 AA automatisé + revue clavier/lecteur d'écran | NO-GO si violation axe ou fuite RSC |
@@ -87,8 +87,8 @@ dépendances bloquantes (relecture, composition, publication, sources) ; puis 2.
 
 **État au 2026-12-02 (périmètre révisé approuvé par le porteur de projet)** :
 
-- **2.2.6-a** est validée sous Windows sur son périmètre révisé (57/57, `8580fbc`), **non fusionnée**. Sous réserve de
-  sa fusion, sont satisfaites les dépendances relecture (file, décision motivée, comparaison, historique), sources
+- **2.2.6-a** est **intégrée dans `main`** (PR #26, `dc66f83`, 2026-12-02 ; validation Windows 57/57 sur son
+  périmètre révisé). Sont satisfaites les dépendances relecture (file, décision motivée, comparaison, historique), sources
   (liste, création, vérification, retrait) et composition des **éditions** (prérequis, contrôles, publication non
   médicale).
 - **Reportés à 2.2.6-b** (approuvé le 2026-12-02) : composition des **versions de module**, création et modification
@@ -98,13 +98,15 @@ dépendances bloquantes (relecture, composition, publication, sources) ; puis 2.
 - **2.3.3 exige à la fois 2.2.6-b et 2.3.2 intégrées et validées.** Le rattachement effectif des quiz aux versions de
   module reste dans le périmètre de 2.3.3 ; aucune fonctionnalité d'évaluation n'est déplacée dans 2.2.6-b.
 - La Phase 2.2.6 dans son ensemble reste **partielle** jusqu'à la livraison de ses fonctionnalités restantes
-  (2.2.6-b, éditeur de blocs). Aucune dépendance n'est déclarée résolue avant les fusions effectives.
+  (2.2.6-b, éditeur de blocs). Les dépendances de 2.2.6-a sont résolues (fusion #26) ; celles de 2.2.6-b ne le seront qu'à sa fusion.
 
 ## 5. GO/NO-GO
 
 - **Fusion de la PR documentaire** : GO recommandé si les 8 contrôles CI sont verts — décision vôtre.
-- **Phase 2.3.1** : **NO-GO** tant que ADR-0012, 0013 et 0014 ne sont pas approuvés et que Q-D3, Q-E1, Q-A2,
-  Q-V1, Q-M1 ne sont pas tranchées (la protection de `main` est active depuis le 2026-11-29).
+- **Phase 2.3.1** : décisions d'architecture approuvées (ADR-0012 à 0014, Q-D3, Q-E1, Q-A2, Q-V1, Q-V1b, Q-V2,
+  Q-M1, Q-S3) ; **NO-GO** tant que les conditions opérationnelles O-1 à O-11 de
+  [PHASE2.3.1-READINESS § 8.2](PHASE2.3.1-READINESS.md) ne sont pas satisfaites et que l'écriture des liens
+  `question_objectives` de brouillon n'est pas tranchée. Traçabilité : [PHASE2.3.1-TRACEABILITY](PHASE2.3.1-TRACEABILITY.md).
 - Aucune publication médicale réelle tant que D9 et D10 restent ouverts.
 - Le contrôle `sauvegarde_worker_arrete_non_redemarre` a été **exécuté et réussi en passage complet** le 2026-12-01
   (validation 2.2.6-a) ; il quitte les validations en attente et **reste dans toutes les non-régressions futures**

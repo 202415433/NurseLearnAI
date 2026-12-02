@@ -45,10 +45,10 @@ La Phase 5 (mobile) démarre dès que l'API de la Phase 2 est stable, en parall�
 | 2.2.3-e | Intégrée dans `main` (#21) |
 | 2.2.4 | Intégrée dans `main` (#22) : E1-1 (0011), inscriptions et progression (0012), API apprenant et gestion d'établissement, D3-6, tableau de bord, catalogue, formation, leçon, 22 parcours Playwright — [validation](VALIDATION-PHASE2.2.4.md) |
 | Sécurité npm | `cross-spawn` 7.1.2 (GHSA-ghv9-86vm-4v8m), intégrée dans `main` (#25) |
-| 2.2.6-a | **Validée sous Windows (57/57) sur son périmètre révisé** (`8580fbc`, approuvé le 2026-12-02), non fusionnée : relecture, sources vérifiées, composition des **éditions**, M1/M3/M5, 29 parcours éditoriaux ; aucune migration (0012, 79 tables). Composition des versions de module, archivage et abandon depuis le Web **reportés à 2.2.6-b** — [validation](VALIDATION-PHASE2.2.6A.md) |
+| 2.2.6-a | **Intégrée dans `main` (#26, `dc66f83`)** — validée sous Windows (57/57) sur son périmètre révisé (approuvé le 2026-12-02) : relecture, sources vérifiées, composition des **éditions**, M1/M3/M5, 29 parcours éditoriaux ; aucune migration (0012, 79 tables). Composition des versions de module, archivage et abandon depuis le Web **reportés à 2.2.6-b** — [validation](VALIDATION-PHASE2.2.6A.md) |
 | 2.2.6-b | **À développer** (non commencée) — voir ci-dessous ; **obligatoire avant 2.3.3** |
 | 2.2.5, éditeur de blocs (reste de 2.2.6), 2.2.7 | Planifiées ; la Phase 2.2.6 reste **partielle** |
-| 2.3 | Décisions documentées ; **2.3.1 non démarrée** (pas de migration 0013) ; pilote PAB toujours en brouillon — [plan 2.3](PHASE2.3-PLAN.md) |
+| 2.3 | Décisions d'architecture finalisées (ADR-0012 à 0014 approuvés, ADR-0015 proposé ; Q-S3, Q-V1b, Q-V2 approuvées ; 5 nouvelles tables prévues, 84 au total) ; matrice des privilèges et [traçabilité de 2.3.1](PHASE2.3.1-TRACEABILITY.md) (39 exigences) ; **2.3.1 non démarrée** (pas de migration 0013, conditions opérationnelles restantes) ; 2.3.3 bloquée par 2.2.6-b et 2.3.2 ; pilote PAB toujours en brouillon — [plan 2.3](PHASE2.3-PLAN.md) |
 
 ### Phase 2.2.6-b — Gestion et composition des versions pédagogiques (planifiée, non commencée)
 

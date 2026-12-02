@@ -66,7 +66,7 @@ cascades destructives — ce qui est une évolution par nouvelle migration, pas 
 
 Bilan : **5 nouvelles tables** dans 0013 (`question_objectives` approuvée le 2026-11-29, Q-V1b) : 79 → **84** tables ;
 `competency_evidence` (Q-C1) en 2.3.5. Aucune table Phase 1 n'est
-dupliquée. Alternative écartée (Q-D3, en attente) : tables parallèles `question_versions`/`quiz_version_options`.
+dupliquée. Alternative écartée (Q-D3, approuvée le 2026-11-29 : réutilisation) : tables parallèles `question_versions`/`quiz_version_options`.
 
 ### 3.1 Filiation des versions d'une même question
 

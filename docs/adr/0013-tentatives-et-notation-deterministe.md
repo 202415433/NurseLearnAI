@@ -59,7 +59,8 @@ objectif essentiel n'est plus couvert. Pour un quiz `required` devenu invalide :
 Conséquences : **résultats historiques** inchangés (signalés « non fiables » si une question retirée y figurait) ;
 **progression** : le module reste « en cours » pour les inscriptions actives de l'édition, sans régression des
 leçons déjà terminées ; une réussite obtenue avant le retrait reste acquise ; **prérequis** : inchangés. Les
-modalités de transfert vers une édition corrigée restent **à approuver séparément**.
+modalités de transfert vers une édition corrigée restent **à approuver séparément**. Répartition entre invariants
+SQL (2.3.1) et comportements API/Web (2.3.2 à 2.3.5) : [PHASE2.3.1-TRACEABILITY § 4](../PHASE2.3.1-TRACEABILITY.md).
 
 ## Unités et formule de réussite
 
