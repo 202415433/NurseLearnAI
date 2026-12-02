@@ -12,7 +12,7 @@ export default defineConfig({
   reporter: process.env.CI ? [["list"], ["html", { open: "never" }]] : "list",
   use: { baseURL: external ?? "http://localhost:3000", trace: "retain-on-failure" },
   projects: [
-    { name: "chromium", testIgnore: /(medias|apprentissage)\.spec\.ts/, use: { ...devices["Desktop Chrome"] } },
+    { name: "chromium", testIgnore: /(medias|apprentissage|edition)\.spec\.ts/, use: { ...devices["Desktop Chrome"] } },
     // 2.2.3-e (E3) : parcours des médias protégés sur la pile réelle (E2E_MEDIA fourni par
     // scripts/validate-phase2.2.3e.ps1). Google Chrome : décodage H.264 de la vidéo de test.
     ...(process.env.E2E_MEDIA || process.env.E2E_MEDIA_FILE
@@ -37,6 +37,19 @@ export default defineConfig({
             retries: 0,
             // Pile réelle sous Docker (Windows, CI) : rendus serveur plus lents qu'en local ; attente seulement,
             // aucune assertion assouplie.
+            expect: { timeout: 15_000 },
+            use: { ...devices["Desktop Chrome"], channel: "chrome", trace: "off" as const },
+          },
+        ]
+      : []),
+    // 2.2.6-a : interface éditoriale sur la pile réelle (E2E_EDITORIAL_FILE fourni par la validation 2.2.6-a).
+    ...(process.env.E2E_EDITORIAL_FILE
+      ? [
+          {
+            name: "chrome-editorial",
+            testMatch: /edition\.spec\.ts/,
+            timeout: 180_000,
+            retries: 0,
             expect: { timeout: 15_000 },
             use: { ...devices["Desktop Chrome"], channel: "chrome", trace: "off" as const },
           },

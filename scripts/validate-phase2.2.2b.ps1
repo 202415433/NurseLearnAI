@@ -80,7 +80,8 @@ $ops = ApiPy "from app.main import create_app; p = create_app().openapi()['paths
 # 37 opérations en 2.2.2-b ; 2.2.3-e ajoute les 3 opérations de rattachement des médias aux leçons (E1)
 # puis la lecture des quotas de stockage (E2, GET /api/v1/editorial/quotas/media) ; 2.2.4 ajoute le retrait
 # d'une édition pour raison de sécurité et la règle d'admissibilité (aucune nouvelle publication).
-Result "operations_editoriales_une_seule_publication" ($ops -match "^(37|40|41|43) \['/api/v1/editorial/releases/\{release_id\}/publish'\]$") $ops
+# 44 (2.2.6-a) : + GET /releases/{id}/checks (M3, lecture seule) ; la publication reste une voie UNIQUE.
+Result "operations_editoriales_une_seule_publication" ($ops -match "^(37|40|41|43|44) \['/api/v1/editorial/releases/\{release_id\}/publish'\]$") $ops
 $flag = ApiPy "from app.core.config import get_settings; print(get_settings().medical_publication_enabled)"
 Result "publication_medicale_desactivee" ($flag -eq "False") "medical_publication_enabled=$flag"
 

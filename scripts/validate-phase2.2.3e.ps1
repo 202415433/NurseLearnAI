@@ -279,7 +279,8 @@ if ($Stage -in @('e2', 'e3')) {
     Log ""; Log ">>> E2 : API (inventaire), relais Web, interfaces"
     docker compose up -d --wait web 2>&1 | Out-Null
     $inv = (docker compose exec -T api python -c "from app.main import create_app; p = create_app().openapi()['paths']; e = [(m, k) for k, v in p.items() if k.startswith('/api/v1/editorial') and not k.startswith('/api/v1/editorial/media') for m in v]; med = [(m, k) for k, v in p.items() if k.startswith('/api/v1/editorial/media') for m in v]; print(len(e), len(med), '/api/v1/editorial/quotas/media' in p, any('/api/v1/media' in k for k in p))" 2>&1 | Out-String).Trim()
-    Result "api_quotas_lecture_seule_aucune_diffusion" ($inv -in @("41 8 True False", "43 8 True False")) "opérations éditoriales, opérations médias, quotas, diffusion dans l'API = $inv"
+    # 44 (2.2.6-a) : + GET /releases/{id}/checks (M3, lecture seule, aucune diffusion).
+    Result "api_quotas_lecture_seule_aucune_diffusion" ($inv -in @("41 8 True False", "43 8 True False", "44 8 True False")) "opérations éditoriales, opérations médias, quotas, diffusion dans l'API = $inv"
     $dest = (docker compose exec -T web printenv MEDIA_DELIVERY_INTERNAL_URL 2>&1 | Out-String).Trim()
     Result "relais_destination_fixe" ($dest -eq "http://media-delivery:8000") $dest
     $probeOut = (Get-Content "$root\scripts\web_relay_probe.mjs" -Raw | docker compose exec -T web node - 2>&1 | Out-String)

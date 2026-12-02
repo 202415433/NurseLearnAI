@@ -39,7 +39,7 @@ espacée (Phase 3).
 | **2.3.0** Architecture | audit, modèle, contrats, risques, ADR | 2.2.4 fusionnée | 7 documents, 4 ADR, F3.1 et feuille de route | décisions ouvertes | relecture, CI documentaire | PR documentaire verte ; décisions du § 3 tranchées | GO fusion documentaire sur votre autorisation |
 | **2.3.1** Modèle SQL et invariants | migration additive `0013` (n° à confirmer) : colonnes, 4 tables (+1), gardes, privilèges de colonne, fonctions de tentative et de notation | 2.3.0 ; ADR-0012/0013/0014 approuvés | migration, `database/tests`, inventaire D14 | réécriture d'historique ; R2 ; A14 | T-03, T-05, T-07, T-09–T-11, T-19, T-20, T-23, T-25, T-35, T-38, T-40, T-41, T-45–T-49, T-52–T-55, T-57, T-58, T-62–T-66 | CI 8/8 ; aucune modification de 0001–0012 ; tables Phase 1 vérifiées vides | NO-GO si un invariant n'est pas garanti en SQL |
 | **2.3.2** API tentatives et notation | routes apprenant, idempotence, modes de restitution | 2.3.1 | routes, tests API et de propriétés | fuite, oracle, concurrence | T-01–T-18, T-21, T-22, T-26–T-29, T-34, T-36, T-37, T-43, T-44, T-50, T-51, T-59–T-61 | aucune clé interdite dans les réponses ; double soumission = 1 résultat | NO-GO sur toute fuite |
-| **2.3.3** Interface éditoriale des quiz | banque, éditeur, relecture, versions, rattachement, retrait | 2.3.1 ; **composants de relecture et composition de versions de module (2.2.6, § 4)** | pages `edition/…` | auto-relecture ; publication médicale | T-32, T-33, T-36 ; axe | auteur ≠ relecteur démontré ; contenus fictifs seuls | NO-GO tant que les dépendances bloquantes du § 4 ne sont pas livrées |
+| **2.3.3** Interface éditoriale des quiz | banque, éditeur, relecture, versions, rattachement, retrait | 2.3.1 ; **2.3.2 intégrée et validée** ; **2.2.6-a et 2.2.6-b intégrées et validées** (relecture, composition des versions de module, § 4) | pages `edition/…` | auto-relecture ; publication médicale | T-32, T-33, T-36 ; axe | auteur ≠ relecteur démontré ; contenus fictifs seuls | NO-GO tant que les dépendances bloquantes du § 4 ne sont pas livrées |
 | **2.3.4** Interface apprenant | liste, conditions, question, revue, résultat, historique | 2.3.2 | pages `apprendre/formations/[id]/…` | fuite par hydratation ; accessibilité | T-14, T-30, T-31, T-39, T-42 ; Playwright + axe FR/EN | WCAG 2.2 AA automatisé + revue clavier/lecteur d'écran | NO-GO si violation axe ou fuite RSC |
 | **2.3.5** Compétences et progression | complétion avec quiz obligatoires ; preuves théoriques ; vues établissement ; rôle `results_viewer` | 2.3.2, 2.3.4 ; Q-C1, Q-C2, Q-S4 | fonctions SQL, routes, vues | A6, A8, A17 | T-24, T-25, T-40, T-22, T-58–T-61, T-66 | non-rétroactivité ; plafond `theory_proficient` | NO-GO si un quiz peut produire `verified_in_practice` |
 | **2.3.6** Validation complète | `scripts/validate-phase2.3.ps1`, passage Windows complet | 2.3.1–2.3.5 | script, `VALIDATION-PHASE2.3.md` | L6, L8 | matrice complète (66 cas) + `validate-phase2.2.4` intégral (dont `sauvegarde_worker_arrete_non_redemarre`) | passage propre sans exception mémoire | GO fusion seulement sur autorisation |
@@ -83,8 +83,22 @@ de module et publication d'édition 3 à 5 jours ; sélecteur de sources 1 à 2 
 
 Ordre recommandé : 2.3.1 → 2.3.2 (indépendants de 2.2.6) ; **en parallèle**, un sous-lot 2.2.6-a limité aux
 dépendances bloquantes (relecture, composition, publication, sources) ; puis 2.3.3 ; 2.3.4 peut commencer après
-2.3.2 ; l'éditeur de blocs (reste de 2.2.6) n'est pas requis. **Aucune dépendance n'est déclarée résolue** :
-2.2.6 n'est pas développé.
+2.3.2 ; l'éditeur de blocs (reste de 2.2.6) n'est pas requis.
+
+**État au 2026-12-02 (périmètre révisé approuvé par le porteur de projet)** :
+
+- **2.2.6-a** est validée sous Windows sur son périmètre révisé (57/57, `8580fbc`), **non fusionnée**. Sous réserve de
+  sa fusion, sont satisfaites les dépendances relecture (file, décision motivée, comparaison, historique), sources
+  (liste, création, vérification, retrait) et composition des **éditions** (prérequis, contrôles, publication non
+  médicale).
+- **Reportés à 2.2.6-b** (approuvé le 2026-12-02) : composition des **versions de module**, création et modification
+  de leurs brouillons depuis l'interface, sélection des versions de leçon par langue (2.2.6-b1) ; archivage et
+  abandon des versions depuis le Web (2.2.6-b2) ; intégration et validation (2.2.6-b3).
+- **2.2.6-b est obligatoire avant 2.3.3** ; elle **ne bloque pas intrinsèquement 2.3.1 ni 2.3.2**.
+- **2.3.3 exige à la fois 2.2.6-b et 2.3.2 intégrées et validées.** Le rattachement effectif des quiz aux versions de
+  module reste dans le périmètre de 2.3.3 ; aucune fonctionnalité d'évaluation n'est déplacée dans 2.2.6-b.
+- La Phase 2.2.6 dans son ensemble reste **partielle** jusqu'à la livraison de ses fonctionnalités restantes
+  (2.2.6-b, éditeur de blocs). Aucune dépendance n'est déclarée résolue avant les fusions effectives.
 
 ## 5. GO/NO-GO
 
@@ -92,5 +106,21 @@ dépendances bloquantes (relecture, composition, publication, sources) ; puis 2.
 - **Phase 2.3.1** : **NO-GO** tant que ADR-0012, 0013 et 0014 ne sont pas approuvés et que Q-D3, Q-E1, Q-A2,
   Q-V1, Q-M1 ne sont pas tranchées (la protection de `main` est active depuis le 2026-11-29).
 - Aucune publication médicale réelle tant que D9 et D10 restent ouverts.
-- Le contrôle `sauvegarde_worker_arrete_non_redemarre` sera exécuté au **prochain passage Windows complet
-  pertinent** (2.2.6-a4 ou 2.3.1, selon l'ordre), et non reporté à 2.3.6 ; E3-3 reste ouvert.
+- Le contrôle `sauvegarde_worker_arrete_non_redemarre` a été **exécuté et réussi en passage complet** le 2026-12-01
+  (validation 2.2.6-a) ; il quitte les validations en attente et **reste dans toutes les non-régressions futures**
+  (2.3.1 à 2.3.6 compris) ; E3-3 reste ouvert.
+
+## 6. Traçabilité obligatoire des exigences (2.3.1 à 2.3.6 et phases suivantes)
+
+Leçon de 2.2.6-a : les 40 cas de test ne couvraient pas toutes les fonctionnalités du plan approuvé, et un passage
+entièrement réussi ne l'a pas révélé. Chaque critère de préparation (« readiness ») et chaque rapport de validation
+comporte désormais une **matrice de traçabilité** :
+
+| Exigence | Fonctionnalité | Fichier ou composant | Endpoint | Test | Résultat | Statut de livraison |
+|---|---|---|---|---|---|---|
+
+Statuts autorisés, un par exigence : **Livrée et testée** · **Livrée mais non testée** · **Reportée avec
+approbation** (date et décision citées) · **Non livrée** · **Bloquée**. La matrice part du **plan approuvé**
+(découpage, livrables), pas du plan de test. **Un résultat global de tests réussi ne suffit jamais à déclarer un
+périmètre complet** : une PR fonctionnelle n'est proposée à la fusion que si toute exigence est « Livrée et testée »
+ou « Reportée avec approbation » ; tout autre statut arrête le processus avant le push.

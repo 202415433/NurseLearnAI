@@ -9,6 +9,7 @@ journal `editorial_decisions` est alimenté uniquement par ces déclencheurs.
 from __future__ import annotations
 
 import datetime as dt
+import uuid
 from dataclasses import dataclass
 from typing import Any
 
@@ -208,31 +209,71 @@ async def abandon(
 
 _QUEUE = text(
     """
-SELECT * FROM (
-  SELECT 'lesson-versions' AS kind, lv.id, lv.title, m.organization_id, lv.author_id, lv.submitted_at
+SELECT q.kind, q.id, q.title, q.organization_id, q.author_id, q.submitted_at FROM (
+  SELECT 'lesson-versions' AS kind, lv.id, lv.title, m.organization_id, lv.author_id, lv.submitted_at,
+         m.id AS module_id, NULL::uuid AS program_id, m.specialty_id, lv.jurisdiction_id
   FROM lesson_versions lv JOIN lessons l ON l.id = lv.lesson_id JOIN modules m ON m.id = l.module_id
   WHERE lv.status = 'medical_review'
   UNION ALL
   SELECT 'module-versions', mv.id, coalesce(m.title_i18n ->> 'fr', m.code) || ' — v' || mv.version_no,
-         m.organization_id, mv.author_id, mv.submitted_at
+         m.organization_id, mv.author_id, mv.submitted_at, m.id, NULL::uuid, m.specialty_id, NULL::uuid
   FROM module_versions mv JOIN modules m ON m.id = mv.module_id WHERE mv.status = 'medical_review'
   UNION ALL
   SELECT 'releases', r.id, coalesce(p.title_i18n ->> 'fr', p.code) || ' — édition ' || r.release_no,
-         p.organization_id, r.author_id, r.submitted_at
+         p.organization_id, r.author_id, r.submitted_at, NULL::uuid, p.id, p.specialty_id, NULL::uuid
   FROM program_releases r JOIN programs p ON p.id = r.program_id WHERE r.status = 'medical_review'
 ) q
 WHERE (CAST(:scope_all AS boolean) OR q.organization_id = ANY(CAST(:scope_orgs AS uuid[])))
+  AND (CAST(:kind AS text) IS NULL OR q.kind = :kind)
+  AND (CAST(:org AS uuid) IS NULL OR q.organization_id = CAST(:org AS uuid))
+  AND (CAST(:specialty AS text) IS NULL OR q.specialty_id = (SELECT id FROM specialties WHERE code = :specialty))
+  AND (CAST(:profession AS text) IS NULL OR EXISTS (
+        SELECT 1 FROM programs p JOIN professions pr ON pr.id = p.profession_id
+        WHERE pr.code = :profession AND (
+          p.id = q.program_id
+          OR EXISTS (SELECT 1 FROM program_modules pm WHERE pm.program_id = p.id AND pm.module_id = q.module_id)
+          OR EXISTS (SELECT 1 FROM program_releases pr2 JOIN program_release_modules rm ON rm.release_id = pr2.id
+                     WHERE pr2.program_id = p.id AND rm.module_id = q.module_id))))
+  AND (CAST(:jurisdiction AS text) IS NULL
+       OR q.jurisdiction_id = (SELECT id FROM jurisdictions WHERE code = :jurisdiction)
+       OR EXISTS (
+        SELECT 1 FROM programs p JOIN professions pr ON pr.id = p.profession_id
+        JOIN jurisdictions j ON j.id = pr.jurisdiction_id
+        WHERE j.code = :jurisdiction AND (
+          p.id = q.program_id
+          OR EXISTS (SELECT 1 FROM program_modules pm WHERE pm.program_id = p.id AND pm.module_id = q.module_id)
+          OR EXISTS (SELECT 1 FROM program_releases pr2 JOIN program_release_modules rm ON rm.release_id = pr2.id
+                     WHERE pr2.program_id = p.id AND rm.module_id = q.module_id))))
 ORDER BY q.submitted_at NULLS LAST, q.id
 LIMIT 500
 """
 )
 
+_CODE = r"^[a-z0-9_]{1,60}$"
 
-@router.get("/review-queue", summary="File de relecture (portée content:review)")
-async def review_queue(ctx: Auth, db: Db) -> list[dict[str, Any]]:
+
+@router.get("/review-queue", summary="File de relecture (portée content:review ; filtres facultatifs, 2.2.6-a)")
+async def review_queue(
+    ctx: Auth,
+    db: Db,
+    kind: str | None = Query(None, pattern="^(lesson-versions|module-versions|releases)$"),
+    organization: uuid.UUID | None = None,
+    profession: str | None = Query(None, pattern=_CODE),
+    specialty: str | None = Query(None, pattern=_CODE),
+    jurisdiction: str | None = Query(None, pattern=r"^[A-Za-z0-9-]{2,20}$"),
+) -> list[dict[str, Any]]:
+    """Les filtres ne font que RESTREINDRE la portée de relecture (jamais l'élargir) : un établissement
+    hors portée donne une liste vide, sans révéler son existence."""
     params = scope_params(ctx, ("content:review",))
     if not params["scope_all"] and not params["scope_orgs"]:
         raise problem("reviewer_required")
+    params |= {
+        "kind": kind,
+        "org": str(organization) if organization else None,
+        "profession": profession,
+        "specialty": specialty,
+        "jurisdiction": jurisdiction.upper() if jurisdiction else None,
+    }
     rows = await db.execute(_QUEUE, params)
     return [{**dict(r), "can_review": r["author_id"] != ctx.user_id} for r in rows.mappings()]
 
