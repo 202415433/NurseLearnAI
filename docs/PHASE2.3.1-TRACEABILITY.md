@@ -3,7 +3,9 @@
 > **Statut : implémentée et validée sous Windows** sur la branche locale `phase-2.3.1-assessment-model`
 > (non poussée). Passage officiel `scripts/validate-phase2.3.1.ps1` du 2026-12-03 (16 h 46 – 18 h 05, commit
 > `649dd70`) : **46 / 46 contrôles 2.3.1 et 0 échec dans toute la chaîne 2.2.6-a → 1.2** (566 contrôles au total).
-> La phase 2.3.1 n'est **ni poussée ni fusionnée**.
+> La phase 2.3.1 n'est **ni poussée ni fusionnée**. **Audit complémentaire du 2026-12-03**
+> ([AUDIT-PHASE2.3.1-SECURITE](AUDIT-PHASE2.3.1-SECURITE.md)) : trois exigences **non livrées** (EX-44 à EX-46),
+> corrections proposées et en attente d'autorisation : **le processus est arrêté avant le push**.
 >
 > Règle (approuvée le 2026-12-02, [plan 2.3](PHASE2.3-PLAN.md) § 6) : chaque ligne reçoit un statut parmi
 > **Livrée et testée**, **Livrée mais non testée**, **Reportée avec approbation**, **Non livrée**, **Bloquée**.
@@ -102,27 +104,27 @@ Abréviations : `0013` = `database/schema/0013_assessment_versioning.sql` ; test
 | EX-13 | Graphe des transitions, tentative close immuable, réponses gelées | ADR-0013 ; Q-A2 | exam_attempts, attempt_responses | `status` | `ck_exam_attempts_*` | `nl_response_shape_ok` | guard, `nl_attempt_response_guard`, `nl_exam_attempt_journal` | `s38_transitions` | `s38`, `responses_shape_freeze` | hors graphe refusé ; un événement par transition | Local et Windows : réussi | tests | Livrée et testée |
 | EX-14 | Une seule tentative en cours ; idempotence | ADR-0013 d.3 | exam_attempts | `client_request_id` | `ux_exam_attempts_one_in_progress`, `uq_exam_attempts_client_request` | — | guard (verrou `FOR UPDATE` de l'inscription) | `s07` | `s07` (concurrence) | une seule tentative | Local et Windows : réussi | test 2 connexions | Livrée et testée |
 | EX-15 | Historique en ajout seul | ADR-0013 d.1 | attempt_status_events, question_safety_retractions | — | — | `nl_attempt_events_origin` | append-only, no-truncate | `s38` | `s14_s39` (UPDATE/DELETE refusés) | refus | Local et Windows : réussi | tests | Livrée et testée |
-| EX-16 | Retrait de sécurité : exclusion des nouvelles tentatives, validité recalculée, motif, audit sans motif | ADR-0013 d.8 ; Q-V1 | question_safety_retractions | `reason`, `retracted_by` | `UNIQUE (question_id)` | `nl_question_retract`, `nl_quiz_version_validity` | append-only | `s41_quiz_with_retraction_stays_valid` | `s14_s39` | résultat noté intact ; quiz bloqué sous le minimum | Local et Windows : réussi | tests | **Livrée et testée pour l'enregistrement et la validité ; neutralisation/annulation des tentatives EN COURS : reportée à 2.3.2** (aucune fonction de notation en 2.3.1) — approbation explicite demandée |
+| EX-16 | Retrait de sécurité : exclusion des nouvelles tentatives, validité recalculée, motif, audit sans motif | ADR-0013 d.8 ; Q-V1 | question_safety_retractions | `reason`, `retracted_by` | `UNIQUE (question_id)` | `nl_question_retract`, `nl_quiz_version_validity` | append-only | `s41_quiz_with_retraction_stays_valid` | `s14_s39` | résultat noté intact ; quiz bloqué sous le minimum | Local et Windows : réussi | tests | **Livré et testé** : enregistrement du retrait, motif, audit sans motif, ajout seul, validité recalculée, blocage des nouvelles tentatives. **Reporté avec approbation (2026-12-03) à 2.3.2** : annulation non imputable des tentatives en cours, neutralisation dans la notation, restitution du quota |
 | EX-17 | Lien question → objectif (M1) | ADR-0012 d.9 ; Q-V1b ; M1 | question_objectives | — | PK, FK RESTRICT | `nl_question_objective_set` | `trg_question_objectives_guard`, no-truncate | `s34_s35` | `s34_s35`, `race_link_versus_approval` | voir § 2.1 | Local et Windows : réussi | tests | Livrée et testée |
 | EX-18 | Couverture des objectifs essentiels sur référentiel figé | ADR-0012 d.9 | quiz_versions, learning_objectives | `essential_objective_ids` | ≤ 50 | `nl_quiz_version_validity` | `trg_learning_objectives_frozen` | `s36` | `s36` | perte de couverture ⇒ quiz bloqué ; objectif cité immuable | Local et Windows : réussi | test | Livrée et testée |
 | EX-19 | Quiz obligatoire ⇒ mode `assessment` | ADR-0013 d.5 ; Q-M1 | module_version_quizzes | `required` | — | — | `nl_module_version_quizzes_guard`, garde de quiz_versions | `t75` | `t75` | refus | Local et Windows : réussi | test | Livrée et testée |
-| EX-20 | Q-V2 : invariants SQL du blocage pédagogique | ADR-0013 ; Q-V2 | exam_attempts, enrollments | — | — | guard (`nl:quiz_blocked`) | guard | `s14_s39` | `s14_s39` | aucune tentative, réussite, complétion, transfert ni réouverture | Local et Windows : réussi | test | Livrée et testée pour les règles 1, 4, 5, 7–10, 14, 15 ; règles 2, 3, 6 (neutralisation, annulation et signalement des tentatives existantes) : **reportées à 2.3.2** — approbation explicite demandée ; 11–13 : plus tard (§ 4) |
+| EX-20 | Q-V2 : invariants SQL du blocage pédagogique | ADR-0013 ; Q-V2 | exam_attempts, enrollments | — | — | guard (`nl:quiz_blocked`) | guard | `s14_s39` | `s14_s39` | aucune tentative, réussite, complétion, transfert ni réouverture | Local et Windows : réussi | test | **Livré et testé** : règles 1, 4, 5, 7, 8, 9, 10, 14, 15. **Reporté avec approbation (2026-12-03) à 2.3.2** : règles 2, 3, 6 (neutralisation, annulation, signalement des tentatives existantes) ; règles 11 à 13 : 2.3.2 à 2.3.4 |
 | EX-21 | Corrigés illisibles par `nl_api` (révocation de table, privilèges de colonne) | ADR-0014 p.1–2 | answers, questions | `is_correct`, `match_key`, `correct_order`, `feedback_i18n`, `explanation_i18n` | — | — | — | `s01_s02` | `s01_s02`, `s19_s25`, sondes Windows | `has_column_privilege` faux | Local et Windows : réussi | test ; `post_2_3_1.sql` | Livrée et testée |
 | EX-22 | Aucun accès indirect | ADR-0014 p.3, 7, 8 | — | — | — | — | — | — | `s03`, `s04_s05` | toutes voies refusées | Local et Windows : réussi | tests | Livrée et testée |
 | EX-23 | `form_snapshot` sans corrigé | ADR-0012 d.8 | exam_attempts | `form_snapshot` | `ck_exam_attempts_snapshot` | `nl_jsonb_has_answer_key` | — | `s21` | `s21` | clé de corrigé refusée à toute profondeur | Local et Windows : réussi | test | Livrée et testée |
-| EX-24 | Accès éditorial au corrigé une version à la fois, journalisé (F8) | ADR-0014 d.2bis | — | — | — | **aucune** (F8 non créée) | — | — | `s06` (absence de toute lecture en masse) | aucune voie de lecture du corrigé par `nl_api` | Local et Windows : réussi (absence vérifiée) | test | **Reportée à 2.3.3** (F8/F9 ; restriction « aucun éditeur de quiz ») — approbation explicite demandée ; R2/A13 ouverts |
+| EX-24 | Accès éditorial au corrigé une version à la fois, journalisé (F8) | ADR-0014 d.2bis | — | — | — | **aucune** (F8 non créée) | — | — | `s06` (absence de toute lecture en masse) | aucune voie de lecture du corrigé par `nl_api` | Local et Windows : réussi (absence vérifiée) | test | **Reportée avec approbation (2026-12-03) à 2.3.2/2.3.3** (F8/F9) ; livré : absence de toute voie de lecture du corrigé par `nl_api` (testée) ; R2, A13 ouverts |
 | EX-25 | Aucun oracle de notation | ADR-0013 d.6 | — | — | — | — | — | — | `s19_s25` | aucune fonction ne note des réponses fournies | Local et Windows : réussi | test | Livrée et testée |
 | EX-26 | SECURITY DEFINER verrouillées | ADR-0014 p.5–7 | — | — | — | 3 nouvelles | — | `test_postgres_roles` (inventaire) | `s04_s05`, `s20_s43` | `search_path` fixé, PUBLIC révoqué | Local et Windows : réussi | tests ; D14 `$secdef0013` | Livrée et testée |
 | EX-27 | Rôle `nl_assessment_owner` aux attributs exacts, sans appartenance | ADR-0014 d.2 ; Q-S3 ; M20 | rôle | — | — | — | — | `s40_s41_s42` | `s20_s43` | attributs exacts | Local et Windows : réussi | test ; `verify_head` | Livrée et testée |
-| EX-28 | Privilèges effectifs de `nl_assessment_owner` = matrice | READINESS § 4.5 | — | — | — | — | — | `s40_s41_s42` (aucun privilège) | idem | matrice **effective 2.3.1 = vide** (§ 4.6) ; matrice future documentée séparément | Local et Windows : réussi | test | Livrée et testée pour 2.3.1 (aucun privilège anticipé, M20) ; privilèges F1–F9 : **reportés à 2.3.2/2.3.3** |
-| EX-29 | Propriété des seules fonctions sensibles par `nl_assessment_owner` | ADR-0014 d.2 | — | — | — | — | — | `s40_s41_s42` | idem | aucune fonction sensible en 2.3.1 ⇒ le rôle ne possède rien | Local et Windows : réussi | test | Reportée à 2.3.2 (dès la première fonction sensible ; `nl_enforce_ownership()` à adapter alors) |
+| EX-28 | Privilèges effectifs de `nl_assessment_owner` = matrice | READINESS § 4.5 | — | — | — | — | — | `s40_s41_s42` (aucun privilège) | idem | matrice **effective 2.3.1 = vide** (§ 4.6) ; matrice future documentée séparément | Local et Windows : réussi | test | **Livré et testé** : matrice effective 2.3.1 vide (aucun privilège). **Reporté avec approbation (2026-12-03) à 2.3.2** : privilèges minimaux de F1–F9 |
+| EX-29 | Propriété des seules fonctions sensibles par `nl_assessment_owner` | ADR-0014 d.2 | — | — | — | — | — | `s40_s41_s42` | idem | aucune fonction sensible en 2.3.1 ⇒ le rôle ne possède rien | Local et Windows : réussi | test | **Reportée avec approbation (2026-12-03) à 2.3.2** : aucune fonction sensible n'existe ; EV-1 à traiter avant la première |
 | EX-30 | Aucune élévation depuis `nl_api` | ADR-0014 | — | — | — | — | — | — | `s20_s43`, sondes Windows | toutes refusées | Local et Windows : réussi | test | Livrée et testée |
 | EX-31 | Score et réussite jamais écrits directement | DATA-MODEL § 6.6 | exam_attempts, attempt_responses | `score_units`, `passed`, `points_awarded` | `ck_exam_attempts_graded_units` | `nl_assessment_passed`, `nl_assessment_display_bp` | guard (cohérence de la formule) | — | `s09` | écriture directe refusée ; état `graded` incohérent refusé | Local et Windows : réussi | test | Livrée et testée |
-| EX-32 | Notation exacte (PPCM 840, bigint, règle de décision) | ADR-0013 ; Q-P2, Q-P3 ; M23 | exam_attempts | `score_units`, `max_units` | `ck_exam_attempts_units` (≤ 168 000 000 000) | `nl_assessment_passed`, `nl_assessment_display_bp`, `nl_assessment_question_units` | guard | `s23_t67_t72` (3 000 cas aléatoires + limites) | idem | 0 écart ; égalité = réussite ; −1 unité = échec | Local et Windows : réussi | test | **Contrat numérique livré et testé (local)** ; fonction de notation F4 (moteur) : **reportée à 2.3.2** (« aucun moteur complet de notation ») |
-| EX-33 | Verrouillage concurrent ; double soumission ; balayage | ADR-0013 § Courses | exam_attempts | `submit_request_id` | — | — | guard | `s08` | `s08`, `race_*` | un seul résultat | Local et Windows : réussi | tests 2 connexions | Livrée et testée pour création et soumission ; balayage d'expiration F5 (`SKIP LOCKED`) : **reporté à 2.3.2** |
+| EX-32 | Notation exacte (PPCM 840, bigint, règle de décision) | ADR-0013 ; Q-P2, Q-P3 ; M23 | exam_attempts | `score_units`, `max_units` | `ck_exam_attempts_units` (≤ 168 000 000 000) | `nl_assessment_passed`, `nl_assessment_display_bp`, `nl_assessment_question_units` | guard | `s23_t67_t72` (3 000 cas aléatoires + limites) | idem | 0 écart ; égalité = réussite ; −1 unité = échec | Local et Windows : réussi | test | **Livré et testé** : contrat numérique (S-23, 3 000 cas ; évaluations à poids différents, 300 cas, audit complémentaire). **Reporté avec approbation (2026-12-03) à 2.3.2** : fonction de notation F4 |
+| EX-33 | Verrouillage concurrent ; double soumission ; balayage | ADR-0013 § Courses | exam_attempts | `submit_request_id` | — | — | guard | `s08` | `s08`, `race_*` | un seul résultat | Local et Windows : réussi | tests 2 connexions | **Livré et testé** : verrous de création et de soumission. **Reporté avec approbation (2026-12-03) à 2.3.2** : balayage d'expiration F5 (`SKIP LOCKED`) |
 | EX-34 | Quota figé, compté dès la création ; motifs non imputables réservés | ADR-0013 d.4 | exam_attempts | `attempt_no`, `quota_imputable`, `voided_reason` | `uq_exam_attempts_no`, `ck_exam_attempts_quota`, `ck_exam_attempts_voided` | — | guard | `s17_s18_t45` | idem | quota respecté | Local et Windows : réussi | test | Livrée et testée |
 | EX-35 | Aucune cascade destructive sur l'historique (M2) | DATA-MODEL § 6.9 ; M2 | § 2.2 | — | FK RESTRICT | — | — | `s13_s48` | idem | suppression d'un parent avec historique refusée | Local et Windows : réussi | test ; `verify_head` | Livrée et testée |
-| EX-36 | Downgrade sûr : refus si données ; retour exact à 0012 | READINESS § 5 | — | — | — | `0013_…_down.sql` | — | `s24_s46` | `s24_s46` | catalogue identique à 0012 ; refus avec données | Local et Windows : réussi (comparaison `pg_dump` identique) | test ; cycle Alembic CI reproduit | Livrée et testée. **Écart** : le rôle de cluster est conservé (convention 0008), au lieu d'être supprimé s'il ne possède rien |
+| EX-36 | Downgrade sûr : refus si données ; retour exact à 0012 | READINESS § 5 | — | — | — | `0013_…_down.sql` | — | `s24_s46` | `s24_s46` | catalogue identique à 0012 ; refus avec données | Local et Windows : réussi (comparaison `pg_dump` identique) | test ; cycle Alembic CI reproduit | Livrée et testée (descente, refus avec données, remontée identique). Rôle de cluster conservé : **approuvé le 2026-12-03** ; normalisation silencieuse d'un rôle préexistant à la remontée : voir EX-45 |
 | EX-37 | Non-régression D14 et générale | ADR-0014 ; plan 2.3 § 5 | — | — | — | — | — | suite complète | `s19_s25` | 0 échec local ; passage Windows complet | Local : 258 SQL + 167 API ; Windows : chaîne complète 0 échec (pytest 538, Playwright 29 + 22 + 24, ClamAV/EICAR, D14, R3) | journaux | Livrée et testée |
 | EX-38 | `verified_in_practice` impossible depuis une évaluation | ADR-0015 | competency_assessments | — | — | — | `trg_competency_verifier` (0003, inchangé) | `test_business_rules` | idem | refus | Local et Windows : réussi | tests existants | Livrée et testée (local, garde existante) |
 | EX-39 | Médias des questions par la chaîne antivirus | DATA-MODEL § 3 | questions | `media_asset_id` | FK RESTRICT | `nl_question_validate` | workflow | `s32_chain` | `s32_chain` (média non `clean`) | refus | Local et Windows : réussi | test | Livrée et testée |
@@ -130,8 +132,11 @@ Abréviations : `0013` = `database/schema/0013_assessment_versioning.sql` ; test
 | EX-41 | M2 — matrice des clés RESTRICT | M2 | voir § 2.2 | | | | | | | | Local et Windows : réussi | tests | Livrée et testée |
 | EX-42 | M7 — sauvegarde vérifiée avant 0013, aucune écriture concurrente entre la vérification finale et la migration | M7, M9 | — | — | — | — | — | `validate-phase2.3.1.ps1` § 3 | — | écrivains arrêtés ; compteurs identiques avant/après sauvegarde | Windows : réussi (sauvegarde `…-174819.nlbk`, compteurs identiques, 0 session) | `phase2.3.1-20261202-174736.log` | Livrée et testée |
 | EX-43 | M28 — sauvegarde et restauration après 0013, privilèges restaurés sans excès | M28 | — | — | — | — | — | `validate-phase2.3.1.ps1` § 7 (`verify_head` 0013 dans la base restaurée) | — | restauration conforme | Windows : réussi (`…-180034.nlbk`, `verify_head` 84 tables dans la base restaurée, D14 conservé) | `phase2.3.1-20261203-164633.log` | Livrée et testée |
+| EX-44 | Garde d'entrée protégée contre les écritures concurrentes (verrou transactionnel) | M13 (audit 2026-12-03) | 12 tables | — | — | garde de 0013 | — | — | démonstration à deux connexions (cluster isolé) | aucune écriture entre la garde et les modifications | Écart : écriture concurrente acceptée sans verrou (risque non matérialisé sous Windows : écrivains arrêtés) | AUDIT § 6 | **Non livrée** — correction proposée (AUDIT § 9.5), autorisation requise |
+| EX-45 | Rôle `nl_assessment_owner` préexistant non conforme ⇒ arrêt explicite, sans normalisation | M3 (audit 2026-12-03) | rôle | — | — | bloc DO de 0013 | — | — | rôle préexistant privilégié (cluster isolé) | arrêt `nl:role_incompatible` | Écart : normalisation silencieuse constatée | AUDIT § 5.3 | **Non livrée** — correction proposée et testée en isolation (5 cas), autorisation requise |
+| EX-46 | Isolation structurelle des tests modifiant les rôles (EV-3) | M8–M11 (audit 2026-12-03) | — | — | — | — | — | — | reproduction de l'incident en isolation | tests jamais exécutés sur le cluster de la pile | `649dd70` = solution B (insuffisante) | AUDIT § 9 | **Non livrée** — proposition AUDIT § 9.4, autorisation requise |
 
-Exigences recensées : **43** (EX-01 à EX-39, EX-04b, EX-40 à EX-43). Aucune n'a disparu ; les réductions
+Exigences recensées : **46** (EX-01 à EX-39, EX-04b, EX-40 à EX-46). Aucune n'a disparu ; les réductions
 (EX-16, EX-20, EX-24, EX-28, EX-29, EX-32, EX-33) restent listées avec leur motif.
 
 ## 4. Q-V2 — répartition entre invariants SQL et comportements ultérieurs
@@ -154,17 +159,40 @@ Exigences recensées : **43** (EX-01 à EX-39, EX-04b, EX-40 à EX-43). Aucune n
 | 14. Aucun transfert silencieux | **livré** | à approuver séparément |
 | 15. Aucune réouverture d'inscription terminée | **livré** | — |
 
-## 5. Écarts par rapport aux documents de préparation (à approuver avant le push)
+## 5. Écarts par rapport aux documents de préparation — décisions du 2026-12-03
 
-1. **Fonctions F1–F9 non livrées en 2.3.1.** READINESS § 5 étape 11 prévoyait les fonctions de tentative et de
-   notation en SQL dans 2.3.1. L'autorisation du 2026-12-02 limite 2.3.1 aux invariants (aucun moteur complet de
-   notation, aucun endpoint, aucun éditeur). Livré à la place : invariants, gardes, contrat numérique, fonction de
-   retrait (F6 partielle) et fonction des liens d'objectifs (M1). Les écritures de tentatives sont réservées à une
-   session privilégiée ou à `nl_assessment_owner` (fonctions de 2.3.2).
-2. **`nl_question_retract` appartient à `nl_owner`**, pas à `nl_assessment_owner` : elle ne lit aucun corrigé ;
-   la propriété sera revue en 2.3.2 avec `nl_enforce_ownership()`.
-3. **`search_path`** des fonctions : `public, pg_temp` (convention D14 en vigueur) au lieu de
-   `pg_catalog, public` écrit au § 4.5.
-4. **Downgrade** : le rôle de cluster `nl_assessment_owner` est conservé (convention 0008).
-5. Règle existante conservée et documentée : `trg_questions_reviewer` (0003) exige une permission
-   `content:review` globale ; les types Phase 1 autres que les 4 formats ouverts restent en brouillon.
+1. **F1–F9 reportées à 2.3.2 : APPROUVÉ.** Parties livrées et reportées distinguées ci-dessus (EX-16, 20, 24, 28,
+   29, 32, 33) ; aucune n'est présentée comme entièrement livrée.
+2. **`nl_question_retract` propriété de `nl_owner` : APPROUVÉ PROVISOIREMENT** (audit : AUDIT § 4) ; EV-1 à traiter
+   avant toute fonction sensible de `nl_assessment_owner`.
+3. **`search_path = public, pg_temp`** : maintenu après audit (AUDIT § 3) — effectivement identique à
+   `pg_catalog, public, pg_temp` ; la valeur `pg_catalog, public` du § 4.5 de READINESS aurait placé `pg_temp` en tête
+   et est abandonnée.
+4. **Rôle de cluster conservé après descente : APPROUVÉ** ; écart trouvé à la remontée (EX-45).
+5. Règle existante conservée : `trg_questions_reviewer` (0003) exige `content:review` global ; types Phase 1 hors des
+   4 formats restent en brouillon.
+
+## 6. Obligations transférées à 2.3.2 (aucune mise en œuvre en 2.3.1)
+
+Aucune tentative réelle ne sera accessible aux apprenants avant la livraison de ces mécanismes.
+
+| # | Obligation | Exigences d'origine |
+|---|---|---|
+| O2-1 | Création et gestion sécurisée des tentatives (fonction F1, verrou d'inscription, quota, idempotence, instantané sans corrigé) | EX-12 à EX-14, EX-34 |
+| O2-2 | Enregistrement des réponses (F2/F3 : forme, gel, fenêtre de temps) | EX-13 |
+| O2-3 | Notation déterministe (F4) selon le contrat numérique livré | EX-31, EX-32 |
+| O2-4 | Expiration (F5, balayage `SKIP LOCKED`) | EX-33 |
+| O2-5 | Annulation non imputable après retrait de sécurité, signalement de non-fiabilité | EX-16, EX-20 (règles 2, 3, 6) |
+| O2-6 | Restitution du quota lorsque applicable (motifs non imputables) | EX-34, EX-16 |
+| O2-7 | Lecture éditoriale contrôlée des corrigés (F8/F9, une version à la fois, journalisée) | EX-24 |
+| O2-8 | Privilèges minimaux de `nl_assessment_owner` et propriété des seules fonctions sensibles ; **EV-1** (`nl_enforce_ownership()`) avant la première | EX-28, EX-29 |
+| O2-9 | Protection contre les oracles de notation (aucune fonction notant des réponses fournies, aucun écart observable) | EX-25, A14 |
+| O2-10 | Levée d'EV-2 : écritures de tentatives par les seules fonctions de 2.3.2 | EX-31 |
+
+## 7. Risques propres à 2.3.1
+
+| Risque | Statut |
+|---|---|
+| EV-1 — `nl_enforce_ownership()` réattribuerait à `nl_owner` toute fonction de `nl_assessment_owner` | ouvert ; à traiter en 2.3.2 avant la première fonction sensible |
+| EV-2 — écritures de tentatives réservées aux sessions privilégiées tant que F1–F5 n'existent pas | ouvert ; sans voie applicative en 2.3.1 |
+| EV-3 — isolation insuffisante des tests modifiant les rôles PostgreSQL | **ouvert** ; non résolu par le rétablissement du mot de passe (AUDIT § 10) |

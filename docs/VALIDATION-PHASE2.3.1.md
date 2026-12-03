@@ -107,6 +107,25 @@ Journal `docs/validation-logs/phase2.3.1-20261203-164633.log` (hors Git). **46 c
 
 Total des contrôles du passage : **566**, **0 échec**.
 
+## 6 bis. Audit de sécurité complémentaire (2026-12-03)
+
+Détail : [AUDIT-PHASE2.3.1-SECURITE](AUDIT-PHASE2.3.1-SECURITE.md). Exécuté dans des clusters PostgreSQL **isolés**
+(aucune opération sur la base Windows) :
+
+| Contrôle | Résultat |
+|---|---|
+| 16 SECURITY DEFINER (13 historiques + 3 nouvelles) | propriétaire `nl_owner`, `search_path` fixé, PUBLIC révoqué, aucun SQL dynamique |
+| `search_path` | `public, pg_temp` ≡ `pg_catalog, public, pg_temp` ; `pg_catalog, public` placerait `pg_temp` en tête : **maintien** |
+| Tests adversariaux en connexions réelles `nl_api` / `nl_media_scanner` | 8 / 8 (nouveau fichier) |
+| Contrat numérique au niveau d'une évaluation (poids différents, associations) | 3 / 3, 0 écart sur 300 évaluations |
+| Restauration dans un second cluster | schéma identique, 20 RESTRICT, ACL de colonnes, rôle, 16 fonctions, ajout seul, 12 / 12 refus réels |
+| Suite SQL complète (269) avec mots de passe d'exploitation | 269 / 269 ; rôles identiques avant et après (empreintes) |
+| **Écarts constatés** | garde d'entrée sans verrou (EX-44) ; normalisation silencieuse d'un rôle préexistant (EX-45) ; tests modifiant les rôles du cluster ciblé, `649dd70` = solution B (EX-46, EV-3) |
+
+Les deux nouveaux fichiers de tests n'ont **pas** été exécutés sous Windows. Les **566 contrôles** valent pour le
+code fonctionnel de `649dd70` (identique à celui du HEAD : seuls des tests et des documents ont été ajoutés depuis) ;
+toute correction autorisée de 0013 ou de l'infrastructure de test exigera une **nouvelle validation Windows complète**.
+
 ## 7. Risques résiduels
 
 Aucun risque n'est fermé par 2.3.1.
@@ -129,6 +148,7 @@ Aucun risque n'est fermé par 2.3.1.
 | Audit de sécurité externe | Conservé (bloquant) |
 | **Nouveau — EV-1** : `nl_enforce_ownership()` réattribuera à `nl_owner` toute fonction de `nl_assessment_owner` | à traiter en 2.3.2 avant la première fonction sensible |
 | **Nouveau — EV-2** : écritures de tentatives réservées aux sessions privilégiées tant que F1–F5 n'existent pas | sans effet en 2.3.1 (aucune voie applicative) ; à lever en 2.3.2 |
+| **Nouveau — EV-3** : isolation insuffisante des tests modifiant les rôles PostgreSQL (incident du worker, 2 et 3 déc.) | **ouvert** ; `649dd70` ne suffit pas ; isolation structurelle proposée (AUDIT § 9.4) |
 
 ## 8. Conditions avant production
 

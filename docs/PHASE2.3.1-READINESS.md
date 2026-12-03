@@ -215,6 +215,11 @@ possède plus rien. **Q-S3 APPROUVÉE le 2026-11-29** : 0013 créera ce rôle (a
 non créé à ce jour.**
 Elle ne change rien à R2/A13 : la confiance dans `nl.actor_id` demeure (§ 4.4).
 
+> **Correctif (audit du 2026-12-03)** : la valeur `SET search_path = pg_catalog, public` mentionnée ci-dessus est
+> abandonnée ; sans `pg_temp` explicite, PostgreSQL recherche `pg_temp` **en premier** pour les relations. Les
+> fonctions utilisent `public, pg_temp`, effectivement identique à `pg_catalog, public, pg_temp`
+> ([AUDIT § 3](AUDIT-PHASE2.3.1-SECURITE.md)).
+
 ### 4.6 Privilèges EFFECTIFS après 0013 (2.3.1) — distincts de la matrice future du § 4.5
 
 La matrice du § 4.5 décrit les privilèges **futurs** de `nl_assessment_owner`, liés aux fonctions F1–F9. Aucune de
