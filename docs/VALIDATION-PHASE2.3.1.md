@@ -1,9 +1,8 @@
 # Validation — Phase 2.3.1 (modèle d'évaluation versionné, migration 0013)
 
 > **Branche locale `phase-2.3.1-assessment-model`, non poussée.** Aucune PR, aucune fusion. La phase 2.3.1 n'est
-> **pas** intégrée dans `main`. Ce document consigne les résultats **réellement obtenus** ; le passage Windows
-> complet (`scripts/validate-phase2.3.1.ps1`) est **en attente** au moment de sa rédaction, et sa section (§ 6)
-> sera complétée avec les chiffres du journal, jamais par anticipation.
+> **pas** intégrée dans `main`. **Validation Windows officielle réussie le 2026-12-03** (§ 6) : 46 / 46 contrôles
+> 2.3.1, 0 échec dans toute la chaîne de non-régression.
 > Base : `main` `57f9b87` (tête `0012`, 79 tables). Traçabilité : [PHASE2.3.1-TRACEABILITY](PHASE2.3.1-TRACEABILITY.md) ;
 > préparation et privilèges : [PHASE2.3.1-READINESS](PHASE2.3.1-READINESS.md) (§ 4.6 : état effectif).
 
@@ -44,6 +43,8 @@ EX-33).
 | Ancien test insérant une question approuvée directement | réécrit par le workflow (même invariant, plus strict) |
 | Test de chaîne de révisions (`test_migrations.py`) attendant la tête 0012 | tête 0013 et chaîne étendue |
 | Scripts Windows enchaînés attendant 0012 / 79 tables | adaptés (§ 5), seulement sur la branche 2.3.1 |
+| **Passages Windows bloqués (2 et 3 déc.)** : diagnostic ClamAV illisible juste après l'étape des tests SQL. Cause réelle (journalisée grâce à l'attente ajoutée) : l'étape des tests SQL de `validate-phase2.3.1.ps1` ne transmettait pas `NL_TEST_SCANNER_PASSWORD` ; `scanner_login()` posait un mot de passe aléatoire sur le rôle de cluster `nl_media_scanner`, et le worker antivirus ne pouvait plus se connecter (erreur du script, attribuée d'abord à tort à la mémoire) | mot de passe d'exploitation transmis (comme en 2.2.4) ; contrôle `connexions_de_service_intactes_apres_tests` ; attente en lecture seule de ClamAV avant la chaîne ; mot de passe rétabli par le conteneur `migrate` (aucune donnée perdue ; aucun média n'a été déclaré sain sans analyse) — commits `05e8b80`, `649dd70` |
+| Autres arrêts propres sans modification : mémoire disponible < 2 Go (contrôle préalable), clamd pas encore `healthy`, coupures réseau transitoires (téléchargement de Chrome, `npm audit`, DNS `github.com`) | aucun seuil abaissé ; relances après libération de mémoire et stabilisation du réseau |
 
 ## 3. Résultats locaux (conteneur de développement, PostgreSQL 16 réel, Redis réel)
 
@@ -88,16 +89,23 @@ DEFINER (avant : 200, 196, 102, 102, 13).
 - **CI** : aucun job ajouté ni retiré ; les nouveaux tests s'exécutent dans les jobs existants (« Schéma
   PostgreSQL » : `database/tests` ; « Alembic réel » : `verify_head` 84 tables ; chaîne de révisions).
 
-## 6. Passage Windows officiel
+## 6. Passage Windows officiel (2026-12-03, 16 h 46 – 18 h 05, commit `649dd70`)
 
-**En attente.** À exécuter par le porteur de projet, sur la branche synchronisée, pile démarrée :
+Journal `docs/validation-logs/phase2.3.1-20261203-164633.log` (hors Git). **46 contrôles 2.3.1, 0 échec.**
 
-```powershell
-powershell -ExecutionPolicy Bypass -File .\scripts\validate-phase2.3.1.ps1
-```
+| Étape | Résultat |
+|---|---|
+| Fenêtre de maintenance et application de 0013 (passage du 2026-12-02, 17 h 47) | écrivains arrêtés, 0 session applicative ; douze tables vides, 0012, 79 tables ; sauvegarde chiffrée `…-174819.nlbk` vérifiée et restaurée (verify_head 0012) ; compteurs identiques avant/après ; 0013 appliquée ; pile redémarrée |
+| Contrôles SQL réels (`post_2_3_1.sql`) | 0013, une tête, 84 tables ; 17 tables d'évaluation vides ; rôle sans attribut, appartenance, objet ni privilège ; 5 colonnes de corrigé illisibles ; aucune écriture `nl_api` sur 12 tables ; 4 fonctions verrouillées ; 0 clé `c`/`n` protégée ; tout à `nl_owner` ; `verify_head` : 84 tables, 225 FK, 220 index, 135 déclencheurs |
+| Sondes adversariales en connexion `nl_api` réelle | **9 / 9 refusées** (lectures de corrigé, écritures, troncature, `SET ROLE`) |
+| Tests SQL 2.3.1 sur la pile | **37 / 37** (dont 22 adversariaux) ; voisins : D14 15, règles métier 12, inscriptions 24 ; connexions de service intactes |
+| Non-régression 2.2.6-a → 1.2 | **0 échec** dans les 15 journaux : 2.2.6-a 57, 2.2.4 77, 2.2.3-e 85, 2.2.3-d 30, R3 32, D14 23, 2.2.3-c 30, 2.2.3-b 19, 2.2.3-a 18, 2.2.2-c 11, 2.2.2-b 12, 2.2.2-a 16, 2.2.1 16, 2.1 42, 1.2 52 contrôles |
+| Dont | Playwright **29 / 22 / 24** parcours sans échec ni saut ; pytest 2.2.4 **538** tests ; pytest 1.2 479 réussis ; Vitest éditorial 18 ; ClamAV réel et EICAR ; restauration isolée 2.2.3-e conforme ; TypeScript, ESLint, Prettier, build ; Ruff, mypy ; axe ; `sauvegarde_worker_arrete_non_redemarre` |
+| Audits | npm audit : 0 vulnérabilité ; pip-audit : aucune vulnérabilité connue |
+| Sauvegarde et restauration après 0013 | `…-180034.nlbk` conforme ; base restaurée : `verify_head` 84 tables (privilèges `nl_api` sans excès), permissions D14 conservées |
+| Intégrité | 5 volumes conservés ; aucune donnée ni objet S3 perdu (hausses = données fictives de la chaîne) ; 17 tables d'évaluation toujours vides ; aucune publication médicale ; pilote PAB `draft` ; aucun secret dans Git ; branche absente de `origin` |
 
-Les résultats (nombre de contrôles, échecs, journaux, archives) seront reportés ici et dans la matrice de
-traçabilité, sans anticipation.
+Total des contrôles du passage : **566**, **0 échec**.
 
 ## 7. Risques résiduels
 

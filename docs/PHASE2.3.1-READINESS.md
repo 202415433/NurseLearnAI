@@ -1,7 +1,7 @@
 # Phase 2.3.1 — Préparation de la migration 0013 (audit, plan, protection des corrigés, tests)
 
 > **Statut (mis à jour) : migration 0013 écrite et testée localement** sur la branche non poussée
-> `phase-2.3.1-assessment-model` ; passage Windows complet en attente (`scripts/validate-phase2.3.1.ps1`). Le
+> `phase-2.3.1-assessment-model` ; validation Windows complète réussie le 2026-12-03 (0 échec). Le
 > présent document reste la **préparation** (audit, plan, matrice cible) ; l'état **effectif** après 0013 est au
 > § 4.6, les écarts au plan dans [PHASE2.3.1-TRACEABILITY § 5](PHASE2.3.1-TRACEABILITY.md), la validation dans
 > [VALIDATION-PHASE2.3.1](VALIDATION-PHASE2.3.1.md). Audit initial sur `main` `b13d1b2`, actualisé sur `dc66f83`
