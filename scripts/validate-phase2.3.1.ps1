@@ -282,7 +282,7 @@ Result "affichage_options_toujours_lisible" ($display -match '^\d+$') "SELECT te
 # -----------------------------------------------------------------------------
 Log ""; Log ">>> Tests SQL 2.3.1 (positifs, adversariaux, concurrence, propriétés numériques, up/down/up sur bases jetables)"
 $cid = (docker create -v "${root}:/repo" -w /repo --network nurselearn_default `
-    -e NL_TEST_PGHOST=postgres -e NL_TEST_PGPORT=5432 -e NL_TEST_PGUSER=$PGU -e "PGPASSWORD=$PGPW" -e "NL_TEST_API_PASSWORD=$APIPW" `
+    -e NL_TEST_PGHOST=postgres -e NL_TEST_PGPORT=5432 -e NL_TEST_PGUSER=$PGU -e "PGPASSWORD=$PGPW" -e "NL_TEST_API_PASSWORD=$APIPW" -e "NL_TEST_SCANNER_PASSWORD=$($envVars['MEDIA_SCANNER_DB_PASSWORD'])" `
     -e PYTHONDONTWRITEBYTECODE=1 -e DEBIAN_FRONTEND=noninteractive `
     python:3.12-slim sh -c "apt-get update -qq >/dev/null && apt-get install -y -qq postgresql-client >/dev/null && pip install -q --disable-pip-version-check --root-user-action=ignore 'pytest>=8,<10' 'psycopg[binary]>=3.2,<4' && python -m pytest -v -rs -p no:cacheprovider -p no:logging database/tests/test_assessment_0013.py database/tests/test_postgres_roles.py database/tests/test_business_rules.py database/tests/test_enrollments_learning_journey.py ; echo NL_PYTEST=`$?" 2>&1).Trim()
 $pyOut = (docker start -a $cid 2>&1 | Out-String)
@@ -299,6 +299,12 @@ Result "tests_sql_2_3_1" (AllPassed $own 37) "$($own.Count) tests (S-01…S-48, 
 $adv = @($own | Where-Object { $_ -match 'test_s0[1-9]|test_s1[0-9]|test_s2[0-5]|test_s4[0-3]|escalation|direct_writes|race|concurr' })
 Result "tests_adversariaux_2_3_1" (AllPassed $adv 10) "$($adv.Count) tests adversariaux (corrigés, lectures indirectes, écritures directes, élévation, courses)"
 Result "tests_sql_voisins_non_regression" ((AllPassed (FileTests 'test_postgres_roles.py') 10) -and (AllPassed (FileTests 'test_business_rules.py') 1) -and (AllPassed (FileTests 'test_enrollments_learning_journey.py') 24)) "D14 $((FileTests 'test_postgres_roles.py').Count), règles métier $((FileTests 'test_business_rules.py').Count), inscriptions $((FileTests 'test_enrollments_learning_journey.py').Count)"
+
+# Les tests SQL s'exécutent sur le cluster de la pile : les connexions de service doivent rester intactes
+# (mots de passe fournis par .env, jamais remplacés par un mot de passe aléatoire de test).
+$scanOk = (docker compose exec -T -e "PGPASSWORD=$($envVars['MEDIA_SCANNER_DB_PASSWORD'])" postgres psql -h 127.0.0.1 -U nl_media_scanner -d $PGDB -X -q -At -c "SELECT current_user" 2>&1 | Out-String).Trim()
+$apiOk = ApiPsql "SELECT current_user"
+Result "connexions_de_service_intactes_apres_tests" ($scanOk -eq "nl_media_scanner" -and $apiOk -eq "nl_api") "nl_media_scanner=$scanOk ; nl_api=$apiOk"
 
 # -----------------------------------------------------------------------------
 # 6. Non-régression complète (2.2.6-a → 2.2.4 → … → 1.2) et audits de dépendances
