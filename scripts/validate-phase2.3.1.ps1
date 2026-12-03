@@ -303,6 +303,22 @@ Result "tests_sql_voisins_non_regression" ((AllPassed (FileTests 'test_postgres_
 # -----------------------------------------------------------------------------
 # 6. Non-régression complète (2.2.6-a → 2.2.4 → … → 1.2) et audits de dépendances
 # -----------------------------------------------------------------------------
+# Constat des passages du 2026-12-02 et du 2026-12-03 : juste après la reconstruction de la pile ou les tests SQL
+# (forte charge mémoire dans WSL), le diagnostic du worker ne lisait momentanément pas la version des signatures
+# chargées par clamd, et le contrôle préalable de la chaîne bloquait. On ATTEND ici (lecture seule, 15 min au plus)
+# que le diagnostic réponde ; aucun seuil n'est modifié : le contrôle préalable de la chaîne reste bloquant.
+Log ""; Log ">>> Attente de la disponibilité de ClamAV avant la chaîne (diagnostic du worker, lecture seule)"
+$clamReady = $false; $clamRaw = ""; $clamWait = Get-Date
+for ($i = 0; $i -lt 60; $i++) {
+    $clamRaw = (docker compose exec -T media-worker python -m app.workers.media_scan --self-check 2>&1 | ForEach-Object { "$_" }) -join "`n"
+    $cj = Json $clamRaw
+    if ($cj -and "$($cj.signature_version)" -match '^\d+$') { $clamReady = $true; break }
+    Start-Sleep -Seconds 15
+}
+$waited = [math]::Round(((Get-Date) - $clamWait).TotalSeconds)
+if (-not $clamReady) { foreach ($l in (($clamRaw -split "`n") | Where-Object { $_.Trim() } | Select-Object -Last 8)) { Log "    diagnostic : $l" } }
+Result "clamav_disponible_avant_chaine" $clamReady "signatures chargées=$(if ($clamReady) { $cj.signature_version } else { 'illisibles' }) après $waited s d'attente"
+
 Log ""; Log ">>> Non-régression : scripts\validate-phase2.2.6a.ps1 (et toute la chaîne antérieure)"
 $regStart = Get-Date
 powershell -ExecutionPolicy Bypass -File "$root\scripts\validate-phase2.2.6a.ps1" | Out-Null
@@ -333,9 +349,9 @@ if (-not $reg) {
 }
 Log ""; Log ">>> Audits de dépendances (npm audit, pip-audit) — aucune vulnérabilité élevée ou critique"
 $na = (docker run --rm -v "${root}:/repo" -w /repo/apps/web node:22-bookworm sh -c "npm audit --package-lock-only --audit-level=high >/tmp/a 2>&1; c=`$?; tail -n 3 /tmp/a; echo NL_AUDIT=`$c" 2>&1 | Out-String)
-Result "npm_audit" ($na -match 'NL_AUDIT=0') ((($na -split "`n") | Where-Object { $_.Trim() } | Select-Object -Last 2) -join ' ')
+Result "npm_audit" ($na -match 'NL_AUDIT=0') ((($na -replace "`r", '' -split "`n") | Where-Object { $_.Trim() -and $_ -notmatch '^npm notice' } | Select-Object -Last 2) -join ' ')
 $pa = (docker run --rm -v "${root}:/repo" -w /repo/services/api -e PIP_DISABLE_PIP_VERSION_CHECK=1 -e PYTHONDONTWRITEBYTECODE=1 python:3.12-slim sh -c "pip install -q --retries 10 --timeout 120 --root-user-action=ignore -e '.[dev]' pip-audit >/dev/null 2>&1 && pip freeze --exclude-editable > /tmp/req.txt && pip-audit --strict --timeout 60 --disable-pip --no-deps -r /tmp/req.txt; echo NL_PIPAUDIT=`$?" 2>&1 | Out-String)
-Result "pip_audit" ($pa -match 'NL_PIPAUDIT=0') ((($pa -split "`n") | Where-Object { $_.Trim() } | Select-Object -Last 2) -join ' ')
+Result "pip_audit" ($pa -match 'NL_PIPAUDIT=0') ((($pa -replace "`r", '' -split "`n") | Where-Object { $_.Trim() -and $_ -notmatch '^npm notice' } | Select-Object -Last 2) -join ' ')
 
 # -----------------------------------------------------------------------------
 # 7. Sauvegarde et restauration isolée APRÈS 0013
