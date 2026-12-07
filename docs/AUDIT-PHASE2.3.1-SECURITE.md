@@ -3,8 +3,8 @@
 > Audit demandé le 2026-12-03 (« Arbitrages finaux et audit de sécurité avant push »). **Branche locale
 > `phase-2.3.1-assessment-model`, non poussée, non fusionnée.** Code fonctionnel validé sous Windows : `649dd70`
 > (566 contrôles, 0 échec). Cet audit n'a modifié **ni la migration 0013, ni les fonctions SQL, ni les scripts de
-> validation** ; il ajoute deux fichiers de tests complémentaires et de la documentation. Deux corrections de 0013
-> et une infrastructure d'isolation des tests sont **proposées, non appliquées** (§ 9).
+> validation** ; il ajoute deux fichiers de tests complémentaires et de la documentation. Les deux corrections de 0013
+> et l'isolation des tests proposées au § 9 ont été **autorisées le 2026-12-06 et appliquées** (VALIDATION § 6 ter).
 >
 > Environnement des tests : clusters PostgreSQL 16 **indépendants** créés pour l'audit dans le conteneur de
 > développement (`audit`, port 5442 ; `restore`, port 5443), données synthétiques, secrets de test propres,
@@ -206,6 +206,7 @@ retire. Le contrôle de connexion après les tests ne prouve pas l'absence d'alt
 | `app.seed` (2.2.4, conteneur `migrate`) | `ALTER ROLE … LOGIN PASSWORD` (valeur de `.env`) | si les variables sont définies |
 | tests adversariaux (S-20, S-43…) | tentatives `ALTER ROLE`, `GRANT`, `SET ROLE` **en `nl_api`** | refusées (sans effet) |
 
+Redirection appliquée le 2026-12-06 : ces 9 scripts, `test-db.ps1` et la CI utilisent désormais un cluster jetable.
 Comptes administrateurs : toutes les fixtures `db`/`build_db`/`scratch` (superutilisateur du cluster ciblé), les
 tests API (`NL_TEST_ADMIN_DATABASE_URL`). Scripts Windows qui exécutent ces tests **sur le cluster de la pile** :
 1.1, 1.2, 2.2.3-c, 2.2.3-d, 2.2.3-e, R3, 2.2.4, 2.2.6-a, 2.3.1. La CI utilise des conteneurs de service jetables
@@ -250,7 +251,7 @@ fichier corrigé identique au schéma Windows (hors jetons), puis validation Win
 | Mesures en place | `649dd70` (mot de passe transmis, contrôle de connexion) ; audit et reproduction en isolation |
 | Mesures proposées | § 9.4 |
 | Tests associés | reproduction en isolation (§ 9.1, 9.2) ; tests de garde proposés |
-| **Statut** | **OUVERT** — non résolu par le seul rétablissement du mot de passe ; clôture conditionnée à la preuve d'isolation structurelle |
+| **Statut** | Correction structurelle **autorisée le 2026-12-06 et livrée** (VALIDATION § 6 ter) ; testée en isolation ; **traité sur le périmètre testé seulement après** la validation Windows complète (tests privilégiés sur un autre cluster, garde opérationnelle, refus démontré, comptes inchangés, validations futures systématiquement redirigées) |
 
 ## 11. Tests complémentaires ajoutés (exécutés en cluster isolé)
 

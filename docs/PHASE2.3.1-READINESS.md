@@ -1,5 +1,8 @@
 # Phase 2.3.1 — Préparation de la migration 0013 (audit, plan, protection des corrigés, tests)
 
+> **Mise à jour du 2026-12-06** : garde d'entrée verrouillée et validation stricte d'un rôle `nl_assessment_owner`
+> préexistant ajoutées à 0013 (même schéma final) ; tests privilégiés isolés (EV-3). Voir VALIDATION § 6 ter.
+>
 > **Statut (mis à jour) : migration 0013 écrite et testée localement** sur la branche non poussée
 > `phase-2.3.1-assessment-model` ; validation Windows complète réussie le 2026-12-03 (0 échec). Le
 > présent document reste la **préparation** (audit, plan, matrice cible) ; l'état **effectif** après 0013 est au

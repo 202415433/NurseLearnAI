@@ -2,7 +2,8 @@
 
 > **Branche locale `phase-2.3.1-assessment-model`, non poussée.** Aucune PR, aucune fusion. La phase 2.3.1 n'est
 > **pas** intégrée dans `main`. **Validation Windows officielle réussie le 2026-12-03** (§ 6) : 46 / 46 contrôles
-> 2.3.1, 0 échec dans toute la chaîne de non-régression.
+> 2.3.1, 0 échec dans toute la chaîne de non-régression (sur `649dd70`). **Corrections du 2026-12-06 : nouvelle
+> validation Windows complète en attente** (§ 6 ter).
 > Base : `main` `57f9b87` (tête `0012`, 79 tables). Traçabilité : [PHASE2.3.1-TRACEABILITY](PHASE2.3.1-TRACEABILITY.md) ;
 > préparation et privilèges : [PHASE2.3.1-READINESS](PHASE2.3.1-READINESS.md) (§ 4.6 : état effectif).
 
@@ -126,6 +127,23 @@ Les deux nouveaux fichiers de tests n'ont **pas** été exécutés sous Windows.
 code fonctionnel de `649dd70` (identique à celui du HEAD : seuls des tests et des documents ont été ajoutés depuis) ;
 toute correction autorisée de 0013 ou de l'infrastructure de test exigera une **nouvelle validation Windows complète**.
 
+## 6 ter. Corrections autorisées le 2026-12-06 (EX-44, EX-45, EX-46)
+
+| Correction | Mise en œuvre | Résultats (clusters PostgreSQL 16 isolés) |
+|---|---|---|
+| Garde d'entrée verrouillée (EX-44) | `LOCK TABLE` des douze tables en `SHARE ROW EXCLUSIVE`, ordre alphabétique, AVANT le comptage ; conservé jusqu'à la fin de la transaction Alembic ; délai `nl.migration_lock_timeout` (30 s par défaut) ; arrêt `nl:migration_lock_timeout` avec les sessions en cause | 6 / 6 tests à connexions indépendantes |
+| Rôle préexistant strict (EX-45) | création si absent ; sinon validation : attributs, mot de passe (`pg_authid`), appartenances, réglages, dépendances dans **toutes** les bases (`pg_shdepend`), CREATE/TEMP, privilèges effectifs (y compris PUBLIC) ; arrêt `nl:role_incompatible`, **aucune** normalisation, révocation ni suppression ; contrôle en lecture seule `database/checks/role_assessment_owner.sql` | 10 / 10 tests (8 altérations, privilèges directs, indirects, objet possédé, dépendance dans une autre base, cycle complet) |
+| Isolation des tests (EX-46, EV-3) | cluster jetable `pgvector/pgvector:pg16` (`scripts/nl-isolated-postgres.ps1` : tmpfs, sans volume, sans port publié, identifiants aléatoires, mémoire plafonnée) ; marqueur provisionné ; garde fail-closed `testing/nl_test_isolation.py` appelée par les deux `conftest.py` avant toute instruction ; CI (2 jobs) et 9 scripts Windows redirigés | 13 / 13 tests de la garde ; refus réel d'un cluster de type applicatif : seules 3 lectures exécutées, aucune mutation, rôles identiques |
+
+Autres résultats en isolation : suite SQL **298 / 298** ; API **167 réussis, 113 ignorés** (RustFS et ClamAV absents du
+conteneur de développement : exécutés sous Windows) ; séquence Alembic du job CI conforme ; restauration dans un
+second cluster conforme (`verify_head`, rôle conforme) ; **schéma d'une base migrée avec la première version de 0013
+identique** (`pg_dump -s`, 6 294 lignes, 0 écart) à celui d'une installation neuve avec 0013 corrigée, construite par
+un administrateur différent.
+
+**Nouvelle validation Windows complète : en attente.** Les 566 contrôles du 2026-12-03 ne valent plus pour le HEAD
+(code de migration et infrastructure de test modifiés).
+
 ## 7. Risques résiduels
 
 Aucun risque n'est fermé par 2.3.1.
@@ -148,7 +166,7 @@ Aucun risque n'est fermé par 2.3.1.
 | Audit de sécurité externe | Conservé (bloquant) |
 | **Nouveau — EV-1** : `nl_enforce_ownership()` réattribuera à `nl_owner` toute fonction de `nl_assessment_owner` | à traiter en 2.3.2 avant la première fonction sensible |
 | **Nouveau — EV-2** : écritures de tentatives réservées aux sessions privilégiées tant que F1–F5 n'existent pas | sans effet en 2.3.1 (aucune voie applicative) ; à lever en 2.3.2 |
-| **Nouveau — EV-3** : isolation insuffisante des tests modifiant les rôles PostgreSQL (incident du worker, 2 et 3 déc.) | **ouvert** ; `649dd70` ne suffit pas ; isolation structurelle proposée (AUDIT § 9.4) |
+| **Nouveau — EV-3** : isolation insuffisante des tests modifiant les rôles PostgreSQL (incident du worker, 2 et 3 déc.) | correction structurelle livrée et testée en isolation (§ 6 ter) ; **traité sur le périmètre testé seulement après la validation Windows complète** |
 
 ## 8. Conditions avant production
 
