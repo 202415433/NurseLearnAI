@@ -144,6 +144,23 @@ un administrateur différent.
 **Nouvelle validation Windows complète : en attente.** Les 566 contrôles du 2026-12-03 ne valent plus pour le HEAD
 (code de migration et infrastructure de test modifiés).
 
+### 6 quater. Premier passage Windows sur `193d8db` (2026-12-06) : 60 contrôles, 7 échecs, corrigés
+
+Réussis sur ce passage : équivalence de schéma Windows / installation neuve (0 écart), révision Alembic identique, rôle
+`nl_assessment_owner` conforme aux règles strictes, refus de la pile par la garde et comptes inchangés après le refus,
+tests de verrouillage (6), de rôle (10) et de garde (13) dans le cluster jetable, Playwright, EICAR, restauration,
+contrôles front, audits de dépendances, sauvegardes. **Ce passage n'est pas une validation** : les échecs ci-dessous
+l'invalident et un nouveau passage complet est requis.
+
+| Échec | Cause | Correction |
+|---|---|---|
+| Imports `from conftest import` cassés dans les suites SQL de toute la chaîne | `services/api/tests/conftest.py` (ajouté par 394be98) écrasait le module `conftest` de `database/tests` | fichier supprimé ; garde déplacée dans `services/api/tests/api/conftest.py` et `services/api/tests/test_migrations.py` |
+| Tests API de l'étape 2.3.1 en échec de connexion `nl_api` | `python -m app.seed` absent après `alembic upgrade head` dans le cluster jetable (rôles sans mot de passe) | seed ajouté |
+| 2.2.4 : `test_functions_and_role_switch_refused` | le test supposait un rôle nommé `postgres`, inexistant dans le cluster jetable | rôle d'administration lu par `current_user` |
+| R3 : 0 test exécuté | le script visait encore la pile ; la garde l'a **correctement** refusé | script redirigé vers le cluster jetable (1.1 également : Alembic, contrôles, seeds) |
+| `cluster_de_test_supprime` | les guillemets du gabarit `docker inspect` étaient retirés par PowerShell 5.1 : conteneurs jetables non supprimés | lecture des étiquettes en JSON ; nettoyage au démarrage des seuls conteneurs `nl-tests-pg-*` portant l'étiquette `nurselearn.isolated-tests` (nom exact) |
+| `comptes_applicatifs_inchanges_fin_de_passage` | très probablement le re-salage des vérificateurs `nl_api` / `nl_media_scanner` par `app.seed` (conteneur `migrate`) lors des `docker compose up` de la chaîne — comportement applicatif existant, mot de passe inchangé | instantané scindé par clé (attributs, vérificateur, propriétaires et ACL) ; seul un changement de vérificateur de ces deux rôles est accepté, **et seulement** si une connexion avec le mot de passe de `.env` réussit ; toute autre différence échoue avec la clé en cause (sans valeur). À confirmer par le prochain passage |
+
 ## 7. Risques résiduels
 
 Aucun risque n'est fermé par 2.3.1.

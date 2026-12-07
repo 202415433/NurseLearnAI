@@ -6,13 +6,16 @@
 -- mot de passe ni vérificateur n'est lu en clair par le script.
 -- =============================================================================
 BEGIN TRANSACTION READ ONLY;
-SELECT 'role:' || a.rolname || '|' || md5(concat_ws('#', a.rolsuper, a.rolinherit, a.rolcreaterole, a.rolcreatedb,
-         a.rolcanlogin, a.rolreplication, a.rolbypassrls, a.rolconnlimit, a.rolvaliduntil, md5(coalesce(a.rolpassword, '')),
+SELECT 'role:' || a.rolname || ':attributs|' || md5(concat_ws('#', a.rolsuper, a.rolinherit, a.rolcreaterole, a.rolcreatedb,
+         a.rolcanlogin, a.rolreplication, a.rolbypassrls, a.rolconnlimit, a.rolvaliduntil,
          (SELECT string_agg(pg_get_userbyid(m.roleid) || '>' || m.admin_option, ',' ORDER BY 1) FROM pg_auth_members m WHERE m.member = a.oid),
          (SELECT string_agg(pg_get_userbyid(m.member) || '<' || m.admin_option, ',' ORDER BY 1) FROM pg_auth_members m WHERE m.roleid = a.oid),
          (SELECT string_agg(array_to_string(s.setconfig, ';'), ',' ORDER BY 1) FROM pg_db_role_setting s WHERE s.setrole = a.oid)))
   FROM pg_authid a WHERE a.rolname LIKE 'nl\_%' OR a.oid = (SELECT datdba FROM pg_database WHERE datname = current_database())
- ORDER BY a.rolname;
+UNION ALL
+SELECT 'role:' || a.rolname || ':verificateur|' || md5(md5(coalesce(a.rolpassword, '')))
+  FROM pg_authid a WHERE a.rolname LIKE 'nl\_%' OR a.oid = (SELECT datdba FROM pg_database WHERE datname = current_database())
+ ORDER BY 1;
 SELECT 'proprietaires_et_acl|' || md5(concat_ws('#',
   (SELECT string_agg(c.relname || ':' || pg_get_userbyid(c.relowner) || ':' || coalesce(c.relacl::text, ''), ',' ORDER BY c.relname)
      FROM pg_class c WHERE c.relnamespace = 'public'::regnamespace),

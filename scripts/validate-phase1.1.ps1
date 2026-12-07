@@ -176,17 +176,20 @@ Result "volumes_nommes" (($r.Out -match "pgdata") -and ($r.Out -match "redisdata
 # -----------------------------------------------------------------------------
 # 5. Alembic RÉEL + pgvector sur une base jetable
 # -----------------------------------------------------------------------------
-Psql "postgres" "DROP DATABASE IF EXISTS nl_validation_alembic" | Out-Null
-Psql "postgres" "CREATE DATABASE nl_validation_alembic" | Out-Null
 $net = "nurselearn_default"
-$dbUrl = "postgresql+psycopg://${PGU}:$($envVars['POSTGRES_PASSWORD'])@postgres:5432/nl_validation_alembic"
+# EV-3 : le cycle Alembic (rôles de cluster) et les tests s'exécutent sur un PostgreSQL de TEST JETABLE.
+$iso = Start-NlIsolatedPostgres -Root $root -AppPgUser $PGU -AppPgDb $PGD -Network $net
+Result "cluster_de_test_isole_pret" $iso.Ok "$($iso.Name) $($iso.Error)"
+Invoke-NlIsolatedPsql $iso "CREATE DATABASE nl_validation_alembic" | Out-Null
+$dbUrl = "postgresql+psycopg://$($iso.User):$($iso.Password)@$($iso.Host):5432/nl_validation_alembic"
 $py = "python:3.12-slim"
 # Guillemets simples uniquement : PowerShell 5.1 transmet mal les guillemets doubles imbriqués.
 $pipAlembic = "pip install -q --disable-pip-version-check --root-user-action=ignore 'alembic>=1.13,<2' 'sqlalchemy>=2.0,<3' 'psycopg[binary]>=3.2,<4'"
 function Alembic([string]$args_) {
     docker run --rm --network $net -v "${root}:/repo" -w /repo/services/api -e DATABASE_URL=$dbUrl -e PYTHONDONTWRITEBYTECODE=1 $py sh -c "$pipAlembic && alembic $args_"
 }
-function Verify([string]$file) { docker @compose exec -T postgres psql -v ON_ERROR_STOP=1 -U $PGU -d nl_validation_alembic -f "/database/checks/$file" }
+function IsoFile([string]$path) { Get-Content -Raw -Encoding UTF8 $path | docker exec -i -e "PGPASSWORD=$($iso.Password)" $iso.Name psql -h 127.0.0.1 -v ON_ERROR_STOP=1 -q -U $iso.User -d nl_validation_alembic -f - }
+function Verify([string]$file) { IsoFile "$root\database\checks\$file" }
 
 $r = Run "Alembic : upgrade head" { Alembic "upgrade head && alembic current" }
 $upOk = ($r.Code -eq 0 -and $r.Out -match "0003_business_rules")
@@ -196,9 +199,9 @@ Result "alembic_head_verifie" ($r.Code -eq 0) (($r.Out -split "`n" | Select-Stri
 $r = Run "Alembic : upgrade head (idempotence)" { Alembic "upgrade head && alembic current" }
 Result "alembic_idempotent" ($r.Code -eq 0)
 $r = Run "Données de référence appliquées deux fois" {
-    docker @compose exec -T postgres psql -v ON_ERROR_STOP=1 -q -U $PGU -d nl_validation_alembic -f /database/seeds/0001_reference_data.sql
-    docker @compose exec -T postgres psql -v ON_ERROR_STOP=1 -q -U $PGU -d nl_validation_alembic -f /database/seeds/0001_reference_data.sql
-    Psql "nl_validation_alembic" "SELECT count(*) FROM professions"
+    IsoFile "$root\database\seeds\0001_reference_data.sql"
+    IsoFile "$root\database\seeds\0001_reference_data.sql"
+    Invoke-NlIsolatedPsql $iso "SELECT count(*) FROM professions" "nl_validation_alembic"
 }
 Result "seeds_idempotents" ($r.Code -eq 0 -and $r.Out.Trim().EndsWith("12"))
 $r = Run "Alembic : downgrade base" { Alembic "downgrade base" }
@@ -211,15 +214,12 @@ Result "alembic_base_vide" ($downOk -and $r.Code -eq 0)
 $r = Run "Alembic : upgrade head (réapplication)" { Alembic "upgrade head" }
 $r2 = Run "Vérification après réapplication" { Verify "verify_head.sql" }
 Result "alembic_reapplication" ($r.Code -eq 0 -and $r2.Code -eq 0)
-Psql "postgres" "DROP DATABASE IF EXISTS nl_validation_alembic WITH (FORCE)" | Out-Null
 
 # -----------------------------------------------------------------------------
 # 6. Suites de tests pytest contre le PostgreSQL + pgvector du compose
 # -----------------------------------------------------------------------------
 # EV-3 : suites privilégiées sur un PostgreSQL de TEST JETABLE (garde fail-closed testing/nl_test_isolation.py).
-$iso = Start-NlIsolatedPostgres -Root $root -AppPgUser $PGU -AppPgDb $PGD -Network $net
-Result "cluster_de_test_isole_pret" $iso.Ok "$($iso.Name) $($iso.Error)"
-# Sans DATABASE_URL (comme auparavant : les tests d'API restent ignorés dans cette validation historique).
+# Même cluster jetable que le cycle Alembic. Sans DATABASE_URL (comme auparavant : les tests d'API restent ignorés dans cette validation historique).
 $isoEnv = @(); $e = Get-NlIsolatedEnv $iso "postgres"
 for ($k = 0; $k -lt $e.Count; $k += 2) { if ($e[$k + 1] -notmatch '^(DATABASE_URL|NL_TEST_ADMIN_DATABASE_URL)=') { $isoEnv += @($e[$k], $e[$k + 1]) } }
 $r = Run "pytest : schéma, règles métier, migrations (pgvector inclus)" {

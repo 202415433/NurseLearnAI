@@ -135,7 +135,8 @@ def test_functions_and_role_switch_refused(db, api, scanner):
                "nl_question_objective_set(gen_random_uuid(), gen_random_uuid(), true)",
                "nl_publish_cited_quiz_versions(gen_random_uuid())", "nl_enroll(gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), false)"):  # fmt: skip
         assert denied(scanner.fails(f"SELECT {fn}"))
-    for role in ("nl_assessment_owner", "nl_owner", "nl_media_scanner", "postgres"):
+    admin = db.admin("SELECT current_user")  # superutilisateur du cluster de test (nom variable)
+    for role in ("nl_assessment_owner", "nl_owner", "nl_media_scanner", admin):
         assert denied(api.fails(f"SET ROLE {role}"))
         assert denied(api.fails(f"SET SESSION AUTHORIZATION {role}")) or "permission" in api.fails(
             f"SET SESSION AUTHORIZATION {role}"

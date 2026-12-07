@@ -57,10 +57,31 @@ function Start-NlIsolatedPostgres {
     return $iso
 }
 
+# Étiquette lue en JSON : PowerShell 5.1 retire les guillemets doubles imbriqués des arguments natifs, un gabarit
+# « index .Config.Labels "…" » serait donc mal transmis.
+function Get-NlIsolatedLabel([string]$Name) {
+    try { $labels = (docker inspect --format '{{json .Config.Labels}}' $Name 2>$null | Out-String) | ConvertFrom-Json } catch { return "" }
+    if ($labels -and $labels.PSObject.Properties['nurselearn.isolated-tests']) { return [string]$labels.'nurselearn.isolated-tests' }
+    return ""
+}
+
 function Stop-NlIsolatedPostgres($Iso) {
     if (-not $Iso -or -not $Iso.Name -or $Iso.Name -notmatch '^nl-tests-pg-\d{14}-[0-9a-f]{6}$') { return }
-    $label = (docker inspect -f '{{ index .Config.Labels "nurselearn.isolated-tests" }}' $Iso.Name 2>$null | Out-String).Trim()
+    $label = Get-NlIsolatedLabel $Iso.Name
     if ($label -and $label -eq $Iso.Label -and $Iso.Name -eq "nl-tests-pg-$label") { docker rm -f $Iso.Name 2>&1 | Out-Null }
+}
+
+# Conteneurs de test jetables laissés par un passage interrompu : supprimés SEULEMENT s'ils portent l'étiquette
+# et le nom exact produits par Start-NlIsolatedPostgres (aucun autre conteneur, aucun volume).
+function Remove-NlIsolatedLeftovers {
+    $removed = @()
+    foreach ($n in @(docker ps -a --filter "label=nurselearn.isolated-tests" --format '{{.Names}}' 2>$null)) {
+        $n = "$n".Trim()
+        if ($n -notmatch '^nl-tests-pg-\d{14}-[0-9a-f]{6}$') { continue }
+        $label = Get-NlIsolatedLabel $n
+        if ($label -and $n -eq "nl-tests-pg-$label") { docker rm -f $n 2>&1 | Out-Null; $removed += $n }
+    }
+    return $removed
 }
 
 function Invoke-NlIsolatedPsql($Iso, [string]$Sql, [string]$Db = "postgres") {

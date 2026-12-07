@@ -20,6 +20,16 @@ from pathlib import Path
 
 import pytest
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "testing"))
+from nl_test_isolation import refuse_unless_isolated  # noqa: E402
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _ev3_isolation_proven() -> None:
+    # EV-3 : ces tests créent des bases et exécutent les migrations (rôles de cluster) : cluster jetable exigé.
+    refuse_unless_isolated(include_pg_defaults=True)
+
+
 VERSIONS = Path(__file__).resolve().parents[1] / "alembic" / "versions"
 PSQL = [
     "psql",

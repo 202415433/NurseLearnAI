@@ -97,6 +97,8 @@ function SvcState([string]$svc) { (docker compose --profile media ps -a --format
 Log "NurseLearn AI — validation 2.3.1 (modèle d'évaluation versionné, migration 0013) — $(Get-Date -Format o)"
 docker compose up -d --wait postgres redis s3 2>&1 | Out-Null
 $rev0 = Psql "SELECT version_num FROM alembic_version"
+$left = @(Remove-NlIsolatedLeftovers)
+if ($left.Count) { Log "Conteneurs de test jetables d'un passage antérieur supprimés (étiquette et nom vérifiés) : $($left -join ', ')" }
 Log "Révision de la base de travail au départ : $rev0"
 
 # -----------------------------------------------------------------------------
@@ -301,7 +303,7 @@ Invoke-NlIsolatedPsql $iso "CREATE DATABASE nl_schema_b" | Out-Null
 $isoEnv = Get-NlIsolatedEnv $iso "nl_schema_b"
 $cid = (docker create -v "${root}:/repo" -w /repo --network nurselearn_default @isoEnv `
     -e PYTHONDONTWRITEBYTECODE=1 -e DEBIAN_FRONTEND=noninteractive `
-    python:3.12-slim sh -c "apt-get update -qq >/dev/null && apt-get install -y -qq postgresql-client >/dev/null && cd services/api && pip install -q --disable-pip-version-check --root-user-action=ignore -e '.[dev]' && alembic upgrade head >/dev/null && cd /repo && python -m pytest -v -rs -p no:cacheprovider -p no:logging database/tests/test_isolation_guard.py database/tests/test_assessment_0013.py database/tests/test_assessment_0013_hardening.py database/tests/test_security_definer_search_path.py database/tests/test_assessment_numeric_contract.py database/tests/test_postgres_roles.py database/tests/test_business_rules.py database/tests/test_enrollments_learning_journey.py ; echo NL_PYTEST=`$?" 2>&1).Trim()
+    python:3.12-slim sh -c "apt-get update -qq >/dev/null && apt-get install -y -qq postgresql-client >/dev/null && cd services/api && pip install -q --disable-pip-version-check --root-user-action=ignore -e '.[dev]' && alembic upgrade head >/dev/null && python -m app.seed >/dev/null && cd /repo && python -m pytest -v -rs -p no:cacheprovider -p no:logging database/tests/test_isolation_guard.py database/tests/test_assessment_0013.py database/tests/test_assessment_0013_hardening.py database/tests/test_security_definer_search_path.py database/tests/test_assessment_numeric_contract.py database/tests/test_postgres_roles.py database/tests/test_business_rules.py database/tests/test_enrollments_learning_journey.py ; echo NL_PYTEST=`$?" 2>&1).Trim()
 $pyOut = (docker start -a $cid 2>&1 | Out-String)
 docker rm $cid 2>&1 | Out-Null
 $status = ' (PASSED|FAILED|SKIPPED|ERROR|XFAIL|XPASS)(\s+\[|\s*$)'
@@ -446,7 +448,19 @@ $tracked = (git ls-files 2>$null | Where-Object { $_ -match '(^|/)\.env$|\.pem$|
 Result "aucun_secret_dans_git" ($envLeak -eq 0 -and [string]::IsNullOrWhiteSpace($tracked)) "valeurs de .env dans le diff=$envLeak ; fichiers sensibles suivis=$tracked"
 # EV-3 : comptes et privilèges du cluster applicatif inchangés sur TOUT le passage (suites privilégiées comprises).
 $snapEnd = Snap
-Result "comptes_applicatifs_inchanges_fin_de_passage" (SnapSame $snapBefore $snapEnd) "empreintes comparées en mémoire : $($snapBefore.Count) éléments"
+# Le passage relance la pile (conteneur `migrate` : app.seed redéfinit les mots de passe de nl_api et
+# nl_media_scanner à partir de .env, ce qui RE-SALE leur vérificateur sans changer le mot de passe). Attributs,
+# appartenances, réglages, propriétaires et ACL doivent être identiques ; un vérificateur différent n'est admis
+# que pour ces deux comptes ET si une connexion avec le mot de passe de .env réussit (mot de passe inchangé).
+$diffKeys = @(Compare-Object $snapBefore $snapEnd | ForEach-Object { ($_.InputObject -split '\|')[0] } | Sort-Object -Unique)
+$scanPw = $envVars['MEDIA_SCANNER_DB_PASSWORD']
+$loginOk = @{
+    "role:nl_api:verificateur" = ((ApiPsql "SELECT current_user") -eq "nl_api")
+    "role:nl_media_scanner:verificateur" = (((docker compose exec -T -e "PGPASSWORD=$scanPw" postgres psql -h 127.0.0.1 -U nl_media_scanner -d $PGDB -X -q -At -c "SELECT current_user" 2>&1) | Out-String).Trim() -eq "nl_media_scanner")
+}
+$resalted = @($diffKeys | Where-Object { $loginOk.ContainsKey($_) -and $loginOk[$_] })
+$unexpected = @($diffKeys | Where-Object { $_ -notin $resalted })
+Result "comptes_applicatifs_inchanges_fin_de_passage" ($snapEnd.Count -eq $snapBefore.Count -and $unexpected.Count -eq 0) "$($snapBefore.Count) éléments ; écarts inattendus : $(if ($unexpected.Count) { $unexpected -join ', ' } else { 'aucun' }) ; vérificateurs re-salés par le provisionnement, mot de passe inchangé (connexion vérifiée) : $(if ($resalted.Count) { $resalted -join ', ' } else { 'aucun' })"
 $scanEnd = Json ((docker compose exec -T media-worker python -m app.workers.media_scan --self-check 2>&1 | ForEach-Object { "$_" }) -join "`n")
 Result "worker_antivirus_fonctionnel_fin" ($scanEnd -and "$($scanEnd.signature_version)" -match '^\d+$' -and $scanEnd.identity[0] -eq 'nl_media_scanner') "identité=$(if ($scanEnd) { $scanEnd.identity[0] }) signatures=$(if ($scanEnd) { $scanEnd.signature_version })"
 $artificial = Psql "SELECT count(*) FROM media_assets a WHERE a.state = 'clean' AND NOT EXISTS (SELECT 1 FROM media_scan_events e WHERE e.media_id = a.id AND e.result = 'clean')"
