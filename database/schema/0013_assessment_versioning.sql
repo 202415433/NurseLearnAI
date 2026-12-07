@@ -18,13 +18,42 @@
 
 -- -----------------------------------------------------------------------------
 -- 0. Garde d'entrée : les douze tables d'évaluation et de compétences doivent être VIDES
+--    Verrous pris AVANT le comptage, dans un ordre déterministe (alphabétique), en mode SHARE ROW EXCLUSIVE :
+--    ce mode entre en conflit avec ROW EXCLUSIVE (INSERT, UPDATE, DELETE, MERGE), avec lui-même (deux migrations
+--    concurrentes s'excluent) et avec les modes plus forts (TRUNCATE, ALTER) ; il laisse passer les lectures
+--    simples jusqu'aux modifications de structure, qui prennent ensuite ACCESS EXCLUSIVE. Sous Alembic, chaque
+--    migration est UNE transaction (transaction_per_migration=True) : les verrous sont conservés jusqu'à la fin,
+--    il n'existe aucune fenêtre entre la vérification et les modifications, et tout échec annule l'ensemble.
+--    Délai d'attente : nl.migration_lock_timeout (défaut 30 s) ; en cas d'écriture déjà ouverte, arrêt explicite.
 -- -----------------------------------------------------------------------------
 DO $$
-DECLARE r record; n bigint; v_bad text := '';
+DECLARE
+  r record; n bigint; v_bad text := '';
+  v_prev text := current_setting('lock_timeout');
+  v_wait text := coalesce(nullif(current_setting('nl.migration_lock_timeout', true), ''), '30s');
+  v_holders text;
 BEGIN
-  FOR r IN SELECT unnest(ARRAY['questions','answers','question_references','quizzes','quiz_questions','exam_attempts',
-                               'attempt_responses','competencies','competency_scopes','learning_objectives',
-                               'objective_competencies','competency_assessments']) AS t LOOP
+  PERFORM set_config('lock_timeout', v_wait, true);
+  BEGIN
+    LOCK TABLE answers, attempt_responses, competencies, competency_assessments, competency_scopes, exam_attempts,
+               learning_objectives, objective_competencies, question_references, questions, quiz_questions, quizzes
+      IN SHARE ROW EXCLUSIVE MODE;
+  EXCEPTION WHEN lock_not_available THEN
+    SELECT string_agg(DISTINCT format('pid %s (%s, %s)', l.pid, coalesce(a.usename, '?'), coalesce(nullif(a.application_name, ''), '?')), ', ')
+      INTO v_holders
+      FROM pg_locks l LEFT JOIN pg_stat_activity a ON a.pid = l.pid
+     WHERE l.granted AND l.pid <> pg_backend_pid() AND l.relation IN (
+           'answers'::regclass, 'attempt_responses'::regclass, 'competencies'::regclass,
+           'competency_assessments'::regclass, 'competency_scopes'::regclass, 'exam_attempts'::regclass,
+           'learning_objectives'::regclass, 'objective_competencies'::regclass, 'question_references'::regclass,
+           'questions'::regclass, 'quiz_questions'::regclass, 'quizzes'::regclass);
+    RAISE EXCEPTION 'Migration 0013 refusée : verrous des tables d''évaluation indisponibles après % (écritures en cours : %). Aucune modification ; arrêter les services écrivains puis relancer.',
+      v_wait, coalesce(v_holders, 'inconnues') USING ERRCODE = 'lock_not_available', HINT = 'nl:migration_lock_timeout';
+  END;
+  PERFORM set_config('lock_timeout', v_prev, true);
+  FOR r IN SELECT unnest(ARRAY['answers','attempt_responses','competencies','competency_assessments','competency_scopes',
+                               'exam_attempts','learning_objectives','objective_competencies','question_references',
+                               'questions','quiz_questions','quizzes']) AS t LOOP
     EXECUTE format('SELECT count(*) FROM %I', r.t) INTO n;
     IF n > 0 THEN v_bad := v_bad || format(' %s=%s', r.t, n); END IF;
   END LOOP;
