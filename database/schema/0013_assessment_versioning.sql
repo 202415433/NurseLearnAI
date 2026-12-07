@@ -1415,26 +1415,65 @@ BEGIN
 END $$;
 
 -- -----------------------------------------------------------------------------
--- 10. Rôle de cluster nl_assessment_owner (Q-S3) : créé SANS privilège, sans appartenance, sans mot de passe
+-- 10. Rôle de cluster nl_assessment_owner (Q-S3) : créé SANS privilège, sans appartenance, sans mot de passe.
+--     Rôle PRÉEXISTANT (autre base du cluster, descente antérieure) : validé strictement ; s'il n'est pas
+--     conforme, la migration S'ARRÊTE (nl:role_incompatible) — aucune normalisation, aucune révocation, aucune
+--     suppression automatiques. Les rôles sont globaux au cluster : les dépendances dans TOUTES les bases sont
+--     examinées (pg_shdepend). Aucun mot de passe ni vérificateur n'est lu en clair ni affiché.
+--     Même logique, en lecture seule : database/checks/role_assessment_owner.sql.
 -- -----------------------------------------------------------------------------
 DO $$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'nl_assessment_owner') THEN
     CREATE ROLE nl_assessment_owner NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT;
-  ELSE
-    ALTER ROLE nl_assessment_owner NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT
-      PASSWORD NULL;
   END IF;
 END $$;
--- Aucune appartenance dans un sens ou dans l'autre.
 DO $$
-DECLARE r record;
+DECLARE
+  v_oid oid := 'nl_assessment_owner'::regrole;
+  v_problems text[] := '{}';
+  r record;
 BEGIN
-  FOR r IN SELECT g.rolname AS grp, u.rolname AS member
-             FROM pg_auth_members m JOIN pg_roles g ON g.oid = m.roleid JOIN pg_roles u ON u.oid = m.member
-            WHERE g.rolname = 'nl_assessment_owner' OR u.rolname = 'nl_assessment_owner' LOOP
-    EXECUTE format('REVOKE %I FROM %I', r.grp, r.member);
+  SELECT v_problems || array_remove(ARRAY[
+           CASE WHEN rolcanlogin THEN 'LOGIN' END, CASE WHEN rolsuper THEN 'SUPERUSER' END,
+           CASE WHEN rolcreatedb THEN 'CREATEDB' END, CASE WHEN rolcreaterole THEN 'CREATEROLE' END,
+           CASE WHEN rolreplication THEN 'REPLICATION' END, CASE WHEN rolbypassrls THEN 'BYPASSRLS' END,
+           CASE WHEN rolinherit THEN 'INHERIT' END, CASE WHEN rolvaliduntil IS NOT NULL THEN 'VALID UNTIL' END,
+           CASE WHEN rolconnlimit <> -1 THEN 'CONNECTION LIMIT' END], NULL)
+    INTO v_problems FROM pg_roles WHERE oid = v_oid;
+  -- Mot de passe : pg_roles le masque toujours ; pg_authid est exigé (session de migration superutilisateur).
+  IF NOT has_table_privilege('pg_catalog.pg_authid', 'SELECT') THEN
+    v_problems := v_problems || 'absence de mot de passe invérifiable (pg_authid illisible)'::text;
+  ELSIF EXISTS (SELECT 1 FROM pg_catalog.pg_authid WHERE oid = v_oid AND rolpassword IS NOT NULL) THEN
+    v_problems := v_problems || 'mot de passe défini'::text;
+  END IF;
+  FOR r IN SELECT format('appartenance %s → %s%s', pg_get_userbyid(m.member), pg_get_userbyid(m.roleid),
+                         CASE WHEN m.admin_option THEN ' (ADMIN OPTION)' ELSE '' END) AS p
+             FROM pg_auth_members m WHERE m.roleid = v_oid OR m.member = v_oid LOOP
+    v_problems := v_problems || r.p;
   END LOOP;
+  IF EXISTS (SELECT 1 FROM pg_db_role_setting WHERE setrole = v_oid) THEN
+    v_problems := v_problems || 'configuration de rôle (ALTER ROLE … SET)'::text;
+  END IF;
+  -- Objets possédés et privilèges reçus dans TOUTES les bases du cluster (o = propriétaire, a = ACL,
+  -- r = politique, i = privilège initial) ; dbid 0 = objets partagés (bases, espaces de tables).
+  FOR r IN SELECT format('%s %s dans %s', count(*),
+                         CASE d.deptype WHEN 'o' THEN 'objet(s) possédé(s)' WHEN 'a' THEN 'privilège(s) reçu(s)'
+                                        WHEN 'r' THEN 'politique(s)' ELSE 'dépendance(s) ' || d.deptype::text END,
+                         coalesce(db.datname, 'objets partagés du cluster')) AS p
+             FROM pg_shdepend d LEFT JOIN pg_database db ON db.oid = d.dbid
+            WHERE d.refclassid = 'pg_authid'::regclass AND d.refobjid = v_oid
+            GROUP BY d.deptype, db.datname LOOP
+    v_problems := v_problems || r.p;
+  END LOOP;
+  -- Privilèges effectifs dans cette base, y compris ceux hérités de PUBLIC.
+  IF has_database_privilege(v_oid, current_database(), 'CREATE') THEN v_problems := v_problems || 'CREATE sur la base'::text; END IF;
+  IF has_database_privilege(v_oid, current_database(), 'TEMP') THEN v_problems := v_problems || 'TEMP sur la base'::text; END IF;
+  IF has_schema_privilege(v_oid, 'public', 'CREATE') THEN v_problems := v_problems || 'CREATE sur le schéma public'::text; END IF;
+  IF array_length(v_problems, 1) > 0 THEN
+    RAISE EXCEPTION 'Migration 0013 refusée : rôle nl_assessment_owner préexistant incompatible : %. Aucune modification du rôle ; correction manuelle requise.',
+      array_to_string(v_problems, ' ; ') USING ERRCODE = 'object_in_use', HINT = 'nl:role_incompatible';
+  END IF;
 END $$;
 COMMENT ON ROLE nl_assessment_owner IS
   'Propriétaire futur des seules fonctions sensibles d''évaluation (2.3.2+) ; aucun privilège en 2.3.1 (Q-S3)';
@@ -1469,4 +1508,29 @@ DO $$ BEGIN
 END $$;
 
 -- Les objets créés ci-dessus reviennent au propriétaire nl_owner (D14).
+-- Rôle nl_assessment_owner : aucun privilège effectif (direct ou hérité de PUBLIC) sur les tables, séquences et
+-- fonctions SECURITY DEFINER de cette base, vérifié APRÈS l'établissement des privilèges et AVANT la
+-- réattribution des propriétaires (qui masquerait un objet qu'il posséderait).
+DO $$
+DECLARE v_bad text;
+BEGIN
+  SELECT string_agg(x, ', ') INTO v_bad FROM (
+    SELECT c.relname || ' (' || p || ')' AS x
+      FROM pg_class c CROSS JOIN unnest(ARRAY['SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER']) p
+     WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
+       AND has_table_privilege('nl_assessment_owner', c.oid, p)
+    UNION ALL
+    SELECT c.relname || ' (USAGE)' FROM pg_class c
+     WHERE c.relnamespace = 'public'::regnamespace
+       AND CASE WHEN c.relkind = 'S' THEN has_sequence_privilege('nl_assessment_owner', c.oid, 'USAGE') ELSE false END
+    UNION ALL
+    SELECT p.proname || ' (EXECUTE)' FROM pg_proc p
+     WHERE p.pronamespace = 'public'::regnamespace AND p.prosecdef
+       AND has_function_privilege('nl_assessment_owner', p.oid, 'EXECUTE')) s;
+  IF v_bad IS NOT NULL THEN
+    RAISE EXCEPTION 'Migration 0013 refusée : rôle nl_assessment_owner avec privilèges effectifs excessifs : %. Aucune révocation automatique.',
+      v_bad USING ERRCODE = 'object_in_use', HINT = 'nl:role_incompatible';
+  END IF;
+END $$;
+
 SELECT nl_enforce_ownership();
