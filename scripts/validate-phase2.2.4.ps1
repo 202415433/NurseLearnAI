@@ -21,6 +21,7 @@
 # Ne supprime aucun volume ni aucune donnée. Journal : docs\validation-logs\phase2.2.4-<date>.log
 # =============================================================================
 $ErrorActionPreference = "Continue"
+. "$PSScriptRoot\nl-isolated-postgres.ps1"   # EV-3 : cluster PostgreSQL de test jetable (suites privilégiées)
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $OutputEncoding = New-Object System.Text.UTF8Encoding $false
 
@@ -258,22 +259,24 @@ Result "clamav_signatures_fraiches" ($sc -and $sc.signatures_fresh -eq $true) "m
 # -----------------------------------------------------------------------------
 Log ""; Log ">>> pytest : suites PostgreSQL et API complètes ; Ruff ; mypy"
 LogMem "avant pytest"
-Psql "DROP DATABASE IF EXISTS nl_validation_224 WITH (FORCE)" "postgres" | Out-Null
-Psql "CREATE DATABASE nl_validation_224" "postgres" | Out-Null
+# EV-3 : suites privilégiées (migrations, rôles de cluster) sur un PostgreSQL de TEST JETABLE, jamais sur celui
+# de la pile ; garde fail-closed testing/nl_test_isolation.py (marqueur, identifiant système, base applicative).
+$iso = Start-NlIsolatedPostgres -Root $root -AppPgUser $PGU -AppPgDb $PGDB -Network nurselearn_default
+Result "cluster_de_test_isole_pret" $iso.Ok "$($iso.Name) $($iso.Error)"
+Invoke-NlIsolatedPsql $iso "CREATE DATABASE nl_validation_224" | Out-Null
+$isoEnv = Get-NlIsolatedEnv $iso "nl_validation_224"
 $cid = (docker create -v "${root}:/repo" -w /repo --network nurselearn_default `
-    -e "DATABASE_URL=postgresql+asyncpg://${PGU}:${PGPW}@postgres:5432/nl_validation_224" `
     -e "REDIS_URL=redis://:$($envVars['REDIS_PASSWORD'])@redis:6379/0" `
     -e NL_TEST_S3_ENDPOINT=http://s3:9000 -e NL_TEST_S3_KIND=rustfs -e "S3_ACCESS_KEY=$S3AK" -e "S3_SECRET_KEY=$rootSk" `
-    -e NL_TEST_CLAMD_HOST=clamd -e NL_TEST_CLAMD_PORT=3310 -e "NL_TEST_SCANNER_PASSWORD=$($envVars['MEDIA_SCANNER_DB_PASSWORD'])" `
+    -e NL_TEST_CLAMD_HOST=clamd -e NL_TEST_CLAMD_PORT=3310 `
     -e MAILPIT_URL=http://mailpit:8025 -e SMTP_HOST=mailpit -e SMTP_PORT=1025 `
-    -e "API_DB_PASSWORD=$($envVars['API_DB_PASSWORD'])" -e "NL_TEST_API_PASSWORD=$($envVars['API_DB_PASSWORD'])" -e "NL_TEST_ADMIN_DATABASE_URL=postgresql+psycopg://${PGU}:${PGPW}@postgres:5432/nl_validation_224" `
-    -e NL_TEST_PGHOST=postgres -e NL_TEST_PGPORT=5432 -e NL_TEST_PGUSER=$PGU -e PGPASSWORD=$PGPW -e PYTHONDONTWRITEBYTECODE=1 -e DEBIAN_FRONTEND=noninteractive `
-    python:3.12-slim sh -c "apt-get update -qq >/dev/null && apt-get install -y -qq postgresql-client >/dev/null && cd services/api && pip install -q --disable-pip-version-check --root-user-action=ignore -e '.[dev]' && alembic upgrade head && python -m app.seed && cd /repo && python -m pytest -v -rs -p no:cacheprovider -p no:logging database/tests ; a=`$? ; cd /repo/services/api && DATABASE_URL=postgresql+asyncpg://nl_api:$($envVars['API_DB_PASSWORD'])@postgres:5432/nl_validation_224 python -m pytest -v -rs -p no:cacheprovider -p no:logging tests ; b=`$? ; cd /repo && ruff check . >/tmp/r 2>&1 ; c=`$? ; ruff format --check . >>/tmp/r 2>&1 ; d=`$? ; tail -n 3 /tmp/r ; cd services/api && mypy app >/tmp/m 2>&1 ; e=`$? ; tail -n 1 /tmp/m ; echo NL_CODES=`$a/`$b/`$c/`$d/`$e ; [ `$a -eq 0 ] && [ `$b -eq 0 ] && exit 0 ; exit 1" 2>&1).Trim()
+    @isoEnv -e PYTHONDONTWRITEBYTECODE=1 -e DEBIAN_FRONTEND=noninteractive `
+    python:3.12-slim sh -c "apt-get update -qq >/dev/null && apt-get install -y -qq postgresql-client >/dev/null && cd services/api && pip install -q --disable-pip-version-check --root-user-action=ignore -e '.[dev]' && alembic upgrade head && python -m app.seed && cd /repo && python -m pytest -v -rs -p no:cacheprovider -p no:logging database/tests ; a=`$? ; cd /repo/services/api && DATABASE_URL=postgresql+asyncpg://nl_api:$($iso.ApiPassword)@$($iso.Host):5432/nl_validation_224 python -m pytest -v -rs -p no:cacheprovider -p no:logging tests ; b=`$? ; cd /repo && ruff check . >/tmp/r 2>&1 ; c=`$? ; ruff format --check . >>/tmp/r 2>&1 ; d=`$? ; tail -n 3 /tmp/r ; cd services/api && mypy app >/tmp/m 2>&1 ; e=`$? ; tail -n 1 /tmp/m ; echo NL_CODES=`$a/`$b/`$c/`$d/`$e ; [ `$a -eq 0 ] && [ `$b -eq 0 ] && exit 0 ; exit 1" 2>&1).Trim()
 docker network connect nurselearn_media-scan $cid 2>&1 | Out-Null
 $pyOut = (docker start -a $cid 2>&1 | Out-String)
 $pyCode = [int](docker inspect -f "{{.State.ExitCode}}" $cid)
 docker rm $cid 2>&1 | Out-Null
-Psql "DROP DATABASE IF EXISTS nl_validation_224 WITH (FORCE)" "postgres" | Out-Null
+Stop-NlIsolatedPostgres $iso
 # Statut pytest lu en fin de ligne, sensible à la casse : un nom de test contenant « error », « failed »
 # ou « skipped » (ex. test_error_translation_codes) ne doit jamais être pris pour un statut.
 $status = ' (PASSED|FAILED|SKIPPED|ERROR|XFAIL|XPASS)(\s+\[|\s*$)'

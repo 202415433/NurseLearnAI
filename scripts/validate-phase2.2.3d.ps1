@@ -15,6 +15,7 @@
 # Ne supprime aucun volume ni aucune donnée. Journal : docs\validation-logs\phase2.2.3d-<date>.log
 # =============================================================================
 $ErrorActionPreference = "Continue"
+. "$PSScriptRoot\nl-isolated-postgres.ps1"   # EV-3 : cluster PostgreSQL de test jetable (suites privilégiées)
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 # Sans BOM : la sonde S3 est transmise à Python par l'entrée standard des conteneurs.
 $OutputEncoding = New-Object System.Text.UTF8Encoding $false
@@ -176,21 +177,23 @@ $c3 = HttpCode "http://127.0.0.1:9000/nl-media-clean/"
 Result "acces_anonyme_refuse" ($c1 -eq 401 -and $c2 -eq 401 -and $c3 -eq 403) "diffusion sans session=$c1, session inconnue=$c2, S3 anonyme=$c3"
 
 Log ""; Log ">>> pytest : diffusion, Range, révocation, adversariaux (PostgreSQL, Redis, RustFS, ClamAV réels)"
-Psql "DROP DATABASE IF EXISTS nl_validation_d3 WITH (FORCE)" "postgres" | Out-Null
-Psql "CREATE DATABASE nl_validation_d3" "postgres" | Out-Null
+# EV-3 : suites privilégiées (migrations, rôles de cluster) sur un PostgreSQL de TEST JETABLE, jamais sur celui
+# de la pile ; garde fail-closed testing/nl_test_isolation.py (marqueur, identifiant système, base applicative).
+$iso = Start-NlIsolatedPostgres -Root $root -AppPgUser $PGU -AppPgDb $PGDB -Network nurselearn_default
+Result "cluster_de_test_isole_pret" $iso.Ok "$($iso.Name) $($iso.Error)"
+Invoke-NlIsolatedPsql $iso "CREATE DATABASE nl_validation_d3" | Out-Null
+$isoEnv = Get-NlIsolatedEnv $iso "nl_validation_d3"
 $cid = (docker create -v "${root}:/repo" -w /repo --network nurselearn_default `
-    -e "DATABASE_URL=postgresql+asyncpg://${PGU}:${PGPW}@postgres:5432/nl_validation_d3" `
     -e "REDIS_URL=redis://:$($envVars['REDIS_PASSWORD'])@redis:6379/0" `
     -e NL_TEST_S3_ENDPOINT=http://s3:9000 -e NL_TEST_S3_KIND=rustfs -e "S3_ACCESS_KEY=$S3AK" -e "S3_SECRET_KEY=$rootSk" `
-    -e NL_TEST_CLAMD_HOST=clamd -e NL_TEST_CLAMD_PORT=3310 -e "NL_TEST_SCANNER_PASSWORD=$($envVars['MEDIA_SCANNER_DB_PASSWORD'])" `
-    -e "API_DB_PASSWORD=$($envVars['API_DB_PASSWORD'])" -e "NL_TEST_API_PASSWORD=$($envVars['API_DB_PASSWORD'])" -e "NL_TEST_ADMIN_DATABASE_URL=postgresql+psycopg://${PGU}:${PGPW}@postgres:5432/nl_validation_d3" `
-    -e NL_TEST_PGHOST=postgres -e NL_TEST_PGPORT=5432 -e NL_TEST_PGUSER=$PGU -e PGPASSWORD=$PGPW -e PYTHONDONTWRITEBYTECODE=1 `
-    python:3.12-slim sh -c "cd services/api && pip install -q --disable-pip-version-check --root-user-action=ignore -e '.[dev]' && alembic upgrade head && python -m app.seed && DATABASE_URL=postgresql+asyncpg://nl_api:$($envVars['API_DB_PASSWORD'])@postgres:5432/nl_validation_d3 python -m pytest -v -rfEs -p no:cacheprovider -p no:logging tests/api/test_media_delivery.py tests/api/test_media_scan.py tests/api/test_media_upload.py tests/api/test_s3_identities.py" 2>&1).Trim()
+    -e NL_TEST_CLAMD_HOST=clamd -e NL_TEST_CLAMD_PORT=3310 `
+    @isoEnv -e PYTHONDONTWRITEBYTECODE=1 `
+    python:3.12-slim sh -c "cd services/api && pip install -q --disable-pip-version-check --root-user-action=ignore -e '.[dev]' && alembic upgrade head && python -m app.seed && DATABASE_URL=postgresql+asyncpg://nl_api:$($iso.ApiPassword)@$($iso.Host):5432/nl_validation_d3 python -m pytest -v -rfEs -p no:cacheprovider -p no:logging tests/api/test_media_delivery.py tests/api/test_media_scan.py tests/api/test_media_upload.py tests/api/test_s3_identities.py" 2>&1).Trim()
 docker network connect nurselearn_media-scan $cid 2>&1 | Out-Null
 $pyOut = (docker start -a $cid 2>&1 | Out-String)
 $pyCode = [int](docker inspect -f "{{.State.ExitCode}}" $cid)
 docker rm $cid 2>&1 | Out-Null
-Psql "DROP DATABASE IF EXISTS nl_validation_d3 WITH (FORCE)" "postgres" | Out-Null
+Stop-NlIsolatedPostgres $iso
 $lines = @($pyOut -split "`n" | Where-Object { $_ -match '::test_\S+ (PASSED|FAILED|SKIPPED|ERROR)' } | ForEach-Object { $_.Trim() })
 foreach ($l in ($lines | Where-Object { $_ -match 'test_media_delivery' })) { Log "    $l" }
 foreach ($l in ($pyOut -split "`n" | Where-Object { $_ -match '^=+ .*(passed|failed|error).* =+$' })) { Log "    $($l.Trim())" }

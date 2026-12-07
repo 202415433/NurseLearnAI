@@ -11,6 +11,7 @@
 #   - écrit son journal dans docs\validation-logs\phase1.1-<date>.log
 # =============================================================================
 $ErrorActionPreference = "Continue"
+. "$PSScriptRoot\nl-isolated-postgres.ps1"   # EV-3 : cluster PostgreSQL de test jetable (suites privilégiées)
 # Sortie des outils (node, docker) lue en UTF-8 : évite les accents illisibles dans le journal.
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $OutputEncoding = [System.Text.Encoding]::UTF8
@@ -215,11 +216,17 @@ Psql "postgres" "DROP DATABASE IF EXISTS nl_validation_alembic WITH (FORCE)" | O
 # -----------------------------------------------------------------------------
 # 6. Suites de tests pytest contre le PostgreSQL + pgvector du compose
 # -----------------------------------------------------------------------------
+# EV-3 : suites privilégiées sur un PostgreSQL de TEST JETABLE (garde fail-closed testing/nl_test_isolation.py).
+$iso = Start-NlIsolatedPostgres -Root $root -AppPgUser $PGU -AppPgDb $PGD -Network $net
+Result "cluster_de_test_isole_pret" $iso.Ok "$($iso.Name) $($iso.Error)"
+# Sans DATABASE_URL (comme auparavant : les tests d'API restent ignorés dans cette validation historique).
+$isoEnv = @(); $e = Get-NlIsolatedEnv $iso "postgres"
+for ($k = 0; $k -lt $e.Count; $k += 2) { if ($e[$k + 1] -notmatch '^(DATABASE_URL|NL_TEST_ADMIN_DATABASE_URL)=') { $isoEnv += @($e[$k], $e[$k + 1]) } }
 $r = Run "pytest : schéma, règles métier, migrations (pgvector inclus)" {
-    docker run --rm --network $net -v "${root}:/repo" -w /repo `
-        -e NL_TEST_PGHOST=postgres -e NL_TEST_PGPORT=5432 -e NL_TEST_PGUSER=$PGU -e PGPASSWORD=$($envVars['POSTGRES_PASSWORD']) `
-        -e PYTHONDONTWRITEBYTECODE=1 $py sh -c "apt-get update -qq >/dev/null && apt-get install -y -qq postgresql-client >/dev/null && pip install -q --disable-pip-version-check --root-user-action=ignore 'pytest>=8,<10' && python -m pytest -q -rs -p no:cacheprovider database/tests services/api/tests"
+    docker run --rm --network $net -v "${root}:/repo" -w /repo @isoEnv `
+        -e PYTHONDONTWRITEBYTECODE=1 $py sh -c "apt-get update -qq >/dev/null && apt-get install -y -qq postgresql-client >/dev/null && pip install -q --disable-pip-version-check --root-user-action=ignore 'pytest>=8,<10' 'psycopg[binary]>=3.2,<4' && python -m pytest -q -rs -p no:cacheprovider database/tests services/api/tests"
 }
+Stop-NlIsolatedPostgres $iso
 Result "pytest_base_de_donnees" ($r.Code -eq 0) (($r.Out -split "`n" | Select-String "passed|failed|skipped") -join " ")
 Result "pgvector_test_non_ignore" (($r.Code -eq 0) -and ($r.Out -match "passed") -and -not ($r.Out -match "skipped"))
 

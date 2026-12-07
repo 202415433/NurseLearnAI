@@ -32,6 +32,9 @@ jobs:
       NL_TEST_PGHOST: localhost
       NL_TEST_PGPORT: "5432"
       NL_TEST_PGUSER: postgres
+      # EV-3 : jeton du cluster de test jetable (conteneur de service propre à ce job) ; la garde des tests
+      # refuse toute destination qui ne porte pas ce marqueur.
+      NL_TEST_CLUSTER_TOKEN: ci-isolated-${{ github.run_id }}-${{ github.run_attempt }}-database
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -39,6 +42,8 @@ jobs:
           python-version: "3.12"
       - run: pip install "pytest>=8,<10" "psycopg[binary]>=3.2,<4"
       - run: sudo apt-get update && sudo apt-get install -y postgresql-client
+      - name: Marqueur du cluster de test jetable (EV-3)
+        run: psql -h localhost -U postgres -v ON_ERROR_STOP=1 -v token="$NL_TEST_CLUSTER_TOKEN" -d postgres -f testing/isolated_test_marker.sql
       - name: Tests du schéma et des règles métier (avec pgvector)
         run: python -m pytest -q -rs database/tests
       - name: Chaîne de révisions (substitut, pgvector inclus)
@@ -144,6 +149,8 @@ jobs:
       MAILPIT_URL: http://localhost:8025
       SMTP_HOST: localhost
       SMTP_PORT: "1025"
+      # EV-3 : jeton du cluster de test jetable de ce job (voir job « database »).
+      NL_TEST_CLUSTER_TOKEN: ci-isolated-${{ github.run_id }}-${{ github.run_attempt }}-api
     defaults:
       run:
         working-directory: services/api
@@ -160,6 +167,8 @@ jobs:
           mypy
       - run: sudo apt-get update && sudo apt-get install -y postgresql-client
       - run: psql -h localhost -U postgres -c "CREATE DATABASE nl_api"
+      - name: Marqueur du cluster de test jetable (EV-3)
+        run: psql -h localhost -U postgres -v ON_ERROR_STOP=1 -v token="$NL_TEST_CLUSTER_TOKEN" -d postgres -f ../../testing/isolated_test_marker.sql
       - name: Migrations et données de référence (connexion d'administration)
         env:
           API_DB_PASSWORD: ci-api-connection-pw

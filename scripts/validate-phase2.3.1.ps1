@@ -23,7 +23,10 @@
 # 3. contrôles SQL réels après 0013 (database\checks\post_2_3_1.sql, READ ONLY) et verify_head (84 tables) ;
 #    sondes ADVERSARIALES en connexion nl_api réelle sur la base de travail (aucune écriture possible : chaque
 #    tentative porte sur zéro ligne et est refusée par les privilèges) ;
-# 4. tests SQL 2.3.1 (database\tests\test_assessment_0013.py et voisins) sur le PostgreSQL de la pile ;
+# 4. tests SQL 2.3.1 (0013, corrections du 2026-12-06 : garde verrouillée, rôle préexistant strict ; SECURITY
+#    DEFINER ; contrat numérique ; garde EV-3) sur un PostgreSQL de TEST JETABLE (scripts\nl-isolated-postgres.ps1),
+#    jamais sur celui de la pile ; équivalence du schéma Windows avec une installation neuve de 0013 corrigée ;
+#    refus démontré d'une suite privilégiée visant le cluster applicatif ; empreintes des comptes avant/après ;
 # 5. non-régression COMPLÈTE : scripts\validate-phase2.2.6a.ps1 (qui enchaîne 2.2.4 → 2.2.3-e … → 1.2 :
 #    29 parcours éditoriaux, 22 apprenant, 24 médias, axe, pytest complets, Ruff, mypy, ESLint, Prettier,
 #    TypeScript, build, ClamAV réel et EICAR, R3, D14, sauvegarde/restauration dont
@@ -36,6 +39,7 @@
 # Journal : docs\validation-logs\phase2.3.1-<date>.log (hors Git).
 # =============================================================================
 $ErrorActionPreference = "Continue"
+. "$PSScriptRoot\nl-isolated-postgres.ps1"   # EV-3 : cluster PostgreSQL de test jetable (suites privilégiées)
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $OutputEncoding = New-Object System.Text.UTF8Encoding $false
 
@@ -138,6 +142,9 @@ $files = @(
     "database\schema\0013_assessment_versioning.sql", "database\schema\0013_assessment_versioning_down.sql",
     "services\api\alembic\versions\0013_assessment_versioning.py", "database\tests\test_assessment_0013.py",
     "database\checks\gate_2_3_1.sql", "database\checks\post_2_3_1.sql", "scripts\gate-phase2.3.1.ps1",
+    "database\checks\role_assessment_owner.sql", "database\checks\app_roles_snapshot.sql", "scripts\nl-isolated-postgres.ps1",
+    "testing\nl_test_isolation.py", "testing\isolated_test_marker.sql", "database\tests\test_assessment_0013_hardening.py",
+    "database\tests\test_isolation_guard.py", "docs\AUDIT-PHASE2.3.1-SECURITE.md",
     "docs\PHASE2.3.1-READINESS.md", "docs\PHASE2.3.1-TRACEABILITY.md", "docs\VALIDATION-PHASE2.3.1.md"
 )
 $missing = @($files | Where-Object { -not (Test-Path -LiteralPath (Join-Path $root $_)) })
@@ -278,19 +285,29 @@ $display = ApiPsql "SELECT count(text_i18n) FROM answers"
 Result "affichage_options_toujours_lisible" ($display -match '^\d+$') "SELECT text_i18n → $display"
 
 # -----------------------------------------------------------------------------
-# 5. Tests SQL 2.3.1 sur le PostgreSQL de la pile
+# 5. Tests SQL 2.3.1 sur un PostgreSQL de TEST JETABLE (EV-3) ; équivalence du schéma ; refus du cluster applicatif
 # -----------------------------------------------------------------------------
-Log ""; Log ">>> Tests SQL 2.3.1 (positifs, adversariaux, concurrence, propriétés numériques, up/down/up sur bases jetables)"
-$cid = (docker create -v "${root}:/repo" -w /repo --network nurselearn_default `
-    -e NL_TEST_PGHOST=postgres -e NL_TEST_PGPORT=5432 -e NL_TEST_PGUSER=$PGU -e "PGPASSWORD=$PGPW" -e "NL_TEST_API_PASSWORD=$APIPW" -e "NL_TEST_SCANNER_PASSWORD=$($envVars['MEDIA_SCANNER_DB_PASSWORD'])" `
+function Snap { @(docker compose exec -T postgres psql -U $PGU -d $PGDB -X -q -At -v ON_ERROR_STOP=1 -f /database/checks/app_roles_snapshot.sql 2>&1 | ForEach-Object { "$_" } | Where-Object { $_ -match '^(role:|proprietaires_et_acl\|)' }) }
+function SnapSame($a, $b) { ($a.Count -gt 0) -and ($a.Count -eq $b.Count) -and (@(Compare-Object $a $b).Count -eq 0) }
+$snapBefore = Snap   # empreintes gardées en mémoire, jamais affichées ni journalisées
+Log ""; Log ">>> Empreintes des comptes du cluster applicatif relevées ($($snapBefore.Count) éléments : rôles nl_*, administrateur, propriétaires et ACL)"
+$roleChk = ((docker compose exec -T postgres psql -U $PGU -d $PGDB -X -q -At -v ON_ERROR_STOP=1 -f /database/checks/role_assessment_owner.sql 2>&1 | ForEach-Object { "$_" }) | Where-Object { $_ -and $_ -notin @('BEGIN', 'ROLLBACK') } | Select-Object -Last 1)
+Result "role_nl_assessment_owner_conforme_regles_strictes" ($roleChk -eq "conforme") "$roleChk (rôle Windows existant, règles de la garde corrigée de 0013)"
+
+Log ""; Log ">>> Tests SQL 2.3.1 sur un PostgreSQL de TEST JETABLE (positifs, adversariaux, concurrence, rôle, garde EV-3)"
+$iso = Start-NlIsolatedPostgres -Root $root -AppPgUser $PGU -AppPgDb $PGDB
+Result "cluster_de_test_isole_pret" $iso.Ok "$($iso.Name) ; identifiant système différent de la pile : $($iso.Ok) $($iso.Error)"
+Invoke-NlIsolatedPsql $iso "CREATE DATABASE nl_schema_b" | Out-Null
+$isoEnv = Get-NlIsolatedEnv $iso "nl_schema_b"
+$cid = (docker create -v "${root}:/repo" -w /repo --network nurselearn_default @isoEnv `
     -e PYTHONDONTWRITEBYTECODE=1 -e DEBIAN_FRONTEND=noninteractive `
-    python:3.12-slim sh -c "apt-get update -qq >/dev/null && apt-get install -y -qq postgresql-client >/dev/null && pip install -q --disable-pip-version-check --root-user-action=ignore 'pytest>=8,<10' 'psycopg[binary]>=3.2,<4' && python -m pytest -v -rs -p no:cacheprovider -p no:logging database/tests/test_assessment_0013.py database/tests/test_postgres_roles.py database/tests/test_business_rules.py database/tests/test_enrollments_learning_journey.py ; echo NL_PYTEST=`$?" 2>&1).Trim()
+    python:3.12-slim sh -c "apt-get update -qq >/dev/null && apt-get install -y -qq postgresql-client >/dev/null && cd services/api && pip install -q --disable-pip-version-check --root-user-action=ignore -e '.[dev]' && alembic upgrade head >/dev/null && cd /repo && python -m pytest -v -rs -p no:cacheprovider -p no:logging database/tests/test_isolation_guard.py database/tests/test_assessment_0013.py database/tests/test_assessment_0013_hardening.py database/tests/test_security_definer_search_path.py database/tests/test_assessment_numeric_contract.py database/tests/test_postgres_roles.py database/tests/test_business_rules.py database/tests/test_enrollments_learning_journey.py ; echo NL_PYTEST=`$?" 2>&1).Trim()
 $pyOut = (docker start -a $cid 2>&1 | Out-String)
 docker rm $cid 2>&1 | Out-Null
 $status = ' (PASSED|FAILED|SKIPPED|ERROR|XFAIL|XPASS)(\s+\[|\s*$)'
 function StatusOf([string]$l) { $m = [regex]::Match($l, $status); if ($m.Success) { $m.Groups[1].Value } else { '' } }
 $lines = @($pyOut -split "`n" | Where-Object { $_ -match '^\S+::test_.+? (PASSED|FAILED|SKIPPED|ERROR|XFAIL|XPASS)(\s+\[|\s*$)' } | ForEach-Object { $_.Trim() })
-foreach ($l in ($pyOut -split "`n" | Where-Object { $_ -match '^=+ .*(passed|failed|error).* =+$' })) { Log "    $($l.Trim())" }
+foreach ($l in ($pyOut -split "`n" | Where-Object { $_ -match '^=+ .*(passed|failed|error).* =+$|REFUS \(EV-3\)' })) { Log "    $(Mask $l.Trim())" }
 foreach ($l in ($lines | Where-Object { (StatusOf $_) -cne 'PASSED' })) { Log "    $l" }
 function FileTests([string]$file) { @($lines | Where-Object { $_ -match [regex]::Escape($file) }) }
 function AllPassed([object[]]$set, [int]$min) { $set.Count -ge $min -and @($set | Where-Object { (StatusOf $_) -cne 'PASSED' }).Count -eq 0 }
@@ -298,10 +315,38 @@ $own = FileTests 'test_assessment_0013.py'
 Result "tests_sql_2_3_1" (AllPassed $own 37) "$($own.Count) tests (S-01…S-48, T-67…T-75, M1, M2 RESTRICT, concurrence, 3 000 cas numériques, up/down/up)"
 $adv = @($own | Where-Object { $_ -match 'test_s0[1-9]|test_s1[0-9]|test_s2[0-5]|test_s4[0-3]|escalation|direct_writes|race|concurr' })
 Result "tests_adversariaux_2_3_1" (AllPassed $adv 10) "$($adv.Count) tests adversariaux (corrigés, lectures indirectes, écritures directes, élévation, courses)"
+$hard = FileTests 'test_assessment_0013_hardening.py'
+Result "tests_garde_verrouillee_concurrence" (AllPassed @($hard | Where-Object { $_ -match 'guard|write_transaction|insert_after|rollback_of' }) 6) "$(@($hard | Where-Object { $_ -match 'guard|write_transaction|insert_after|rollback_of' }).Count) tests à connexions indépendantes (EX-44)"
+Result "tests_role_preexistant_strict" (AllPassed @($hard | Where-Object { $_ -match 'role|privileges' }) 10) "$(@($hard | Where-Object { $_ -match 'role|privileges' }).Count) tests (EX-45)"
+Result "tests_garde_isolation_ev3" (AllPassed (FileTests 'test_isolation_guard.py') 13) "$((FileTests 'test_isolation_guard.py').Count) tests (EX-46)"
+Result "tests_security_definer_et_contrat_numerique" ((AllPassed (FileTests 'test_security_definer_search_path.py') 8) -and (AllPassed (FileTests 'test_assessment_numeric_contract.py') 3)) "SECURITY DEFINER $((FileTests 'test_security_definer_search_path.py').Count), contrat numérique $((FileTests 'test_assessment_numeric_contract.py').Count)"
 Result "tests_sql_voisins_non_regression" ((AllPassed (FileTests 'test_postgres_roles.py') 10) -and (AllPassed (FileTests 'test_business_rules.py') 1) -and (AllPassed (FileTests 'test_enrollments_learning_journey.py') 24)) "D14 $((FileTests 'test_postgres_roles.py').Count), règles métier $((FileTests 'test_business_rules.py').Count), inscriptions $((FileTests 'test_enrollments_learning_journey.py').Count)"
 
-# Les tests SQL s'exécutent sur le cluster de la pile : les connexions de service doivent rester intactes
-# (mots de passe fournis par .env, jamais remplacés par un mot de passe aléatoire de test).
+# Équivalence : schéma Windows (0013 appliquée en première version) contre installation NEUVE (Alembic, 0013 corrigée).
+function NormSchema($text) { @($text -split "`n" | ForEach-Object { $_.TrimEnd("`r") } | Where-Object { $_ -and $_ -notmatch '^(--|\\(un)?restrict |SET |SELECT pg_catalog\.set_config)' }) }
+$schemaA = NormSchema ((docker compose exec -T postgres pg_dump -s -U $PGU $PGDB 2>&1) -join "`n")
+$schemaB = NormSchema ((docker exec -e "PGPASSWORD=$($iso.Password)" $iso.Name pg_dump -h 127.0.0.1 -s -U $iso.User nl_schema_b 2>&1) -join "`n")
+$schemaDiff = @(Compare-Object $schemaA $schemaB)
+foreach ($dl in ($schemaDiff | Select-Object -First 8)) { Log "    écart $($dl.SideIndicator) $($dl.InputObject)" }
+Result "schema_windows_equivalent_0013_corrigee" ($schemaA.Count -gt 1000 -and $schemaDiff.Count -eq 0) "$($schemaA.Count) lignes (tables, colonnes, contraintes, index, déclencheurs, fonctions, propriétaires, ACL et privilèges de colonnes, SECURITY DEFINER) ; écarts : $($schemaDiff.Count)"
+$revB = Invoke-NlIsolatedPsql $iso "SELECT version_num FROM alembic_version" "nl_schema_b"
+Result "revision_alembic_identique" ($revB -eq "0013_assessment_versioning" -and (Psql "SELECT version_num FROM alembic_version") -eq "0013_assessment_versioning") "Windows et installation neuve : $revB"
+Stop-NlIsolatedPostgres $iso
+Result "cluster_de_test_supprime" (-not ((docker ps -a --format '{{.Names}}' 2>$null) -contains $iso.Name)) $iso.Name
+
+# Refus démontré : une suite privilégiée visant VOLONTAIREMENT le cluster applicatif est arrêtée par la garde AVANT
+# toute instruction (lecture seule du catalogue), sans aucune modification de mot de passe ni de rôle.
+$fakeToken = New-NlRandomHex 32
+$refusal = (docker run --rm -v "${root}:/repo" -w /repo --network nurselearn_default `
+    -e NL_TEST_PGHOST=postgres -e NL_TEST_PGPORT=5432 -e "NL_TEST_PGUSER=$PGU" -e "PGPASSWORD=$PGPW" -e "NL_TEST_CLUSTER_TOKEN=$fakeToken" `
+    -e PYTHONDONTWRITEBYTECODE=1 -e DEBIAN_FRONTEND=noninteractive python:3.12-slim `
+    sh -c "apt-get update -qq >/dev/null && apt-get install -y -qq postgresql-client >/dev/null && pip install -q --disable-pip-version-check --root-user-action=ignore 'pytest>=8,<10' 'psycopg[binary]>=3.2,<4' && python -m pytest -q -p no:cacheprovider database/tests/test_postgres_roles.py database/tests/test_media_scanner_role.py ; echo NL_GUARD=`$?" 2>&1 | Out-String)
+$guardLine = ($refusal -split "`n" | Where-Object { $_ -match 'REFUS \(EV-3\)' } | Select-Object -First 1)
+$snapAfterRefusal = Snap
+Result "garde_refuse_le_cluster_applicatif" ($refusal -match 'NL_GUARD=3' -and $guardLine -and -not ($refusal -match '\d+ passed')) "$(Mask "$guardLine".Trim())"
+Result "comptes_inchanges_apres_refus" (SnapSame $snapBefore $snapAfterRefusal) "empreintes comparées en mémoire (attributs, appartenances, réglages, vérificateurs, propriétaires, ACL)"
+
+# Connexions de service de la pile toujours fonctionnelles (aucun test ne s'exécute plus sur ce cluster).
 $scanOk = (docker compose exec -T -e "PGPASSWORD=$($envVars['MEDIA_SCANNER_DB_PASSWORD'])" postgres psql -h 127.0.0.1 -U nl_media_scanner -d $PGDB -X -q -At -c "SELECT current_user" 2>&1 | Out-String).Trim()
 $apiOk = ApiPsql "SELECT current_user"
 Result "connexions_de_service_intactes_apres_tests" ($scanOk -eq "nl_media_scanner" -and $apiOk -eq "nl_api") "nl_media_scanner=$scanOk ; nl_api=$apiOk"
@@ -399,6 +444,13 @@ $diff = (git diff origin/main...HEAD 2>$null | Out-String)
 foreach ($s in ($script:secrets | Where-Object { $_ -and $_.Length -ge 12 })) { if ($diff.Contains($s)) { $envLeak++ } }
 $tracked = (git ls-files 2>$null | Where-Object { $_ -match '(^|/)\.env$|\.pem$|id_rsa|credentials|\.nlbk$' }) -join " "
 Result "aucun_secret_dans_git" ($envLeak -eq 0 -and [string]::IsNullOrWhiteSpace($tracked)) "valeurs de .env dans le diff=$envLeak ; fichiers sensibles suivis=$tracked"
+# EV-3 : comptes et privilèges du cluster applicatif inchangés sur TOUT le passage (suites privilégiées comprises).
+$snapEnd = Snap
+Result "comptes_applicatifs_inchanges_fin_de_passage" (SnapSame $snapBefore $snapEnd) "empreintes comparées en mémoire : $($snapBefore.Count) éléments"
+$scanEnd = Json ((docker compose exec -T media-worker python -m app.workers.media_scan --self-check 2>&1 | ForEach-Object { "$_" }) -join "`n")
+Result "worker_antivirus_fonctionnel_fin" ($scanEnd -and "$($scanEnd.signature_version)" -match '^\d+$' -and $scanEnd.identity[0] -eq 'nl_media_scanner') "identité=$(if ($scanEnd) { $scanEnd.identity[0] }) signatures=$(if ($scanEnd) { $scanEnd.signature_version })"
+$artificial = Psql "SELECT count(*) FROM media_assets a WHERE a.state = 'clean' AND NOT EXISTS (SELECT 1 FROM media_scan_events e WHERE e.media_id = a.id AND e.result = 'clean')"
+Result "aucun_verdict_antivirus_artificiel" ($artificial -eq "0") "médias « clean » sans verdict d'analyse enregistré : $artificial"
 $remote = (git ls-remote --heads origin $branch 2>&1 | Out-String).Trim()
 Result "branche_non_poussee" ([string]::IsNullOrWhiteSpace($remote)) $(if ($remote) { $remote } else { "absente de origin" })
 

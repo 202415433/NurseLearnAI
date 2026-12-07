@@ -20,6 +20,7 @@
 # Ne supprime aucun volume ni aucune donnée. Journal : docs\validation-logs\phase2.2.6a-<date>.log
 # =============================================================================
 $ErrorActionPreference = "Continue"
+. "$PSScriptRoot\nl-isolated-postgres.ps1"   # EV-3 : cluster PostgreSQL de test jetable (suites privilégiées)
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $OutputEncoding = New-Object System.Text.UTF8Encoding $false
 
@@ -149,14 +150,17 @@ if (-not $reg) {
 # -----------------------------------------------------------------------------
 Log ""; Log ">>> Tests propres à 2.2.6-a : pytest éditoriaux (PostgreSQL et Redis réels) et Vitest éditorial"
 docker compose --profile media up -d --wait 2>&1 | Out-Null
-Psql "DROP DATABASE IF EXISTS nl_validation_226a WITH (FORCE)" "postgres" | Out-Null
-Psql "CREATE DATABASE nl_validation_226a" "postgres" | Out-Null
+# EV-3 : suites privilégiées (migrations, rôles de cluster) sur un PostgreSQL de TEST JETABLE, jamais sur celui
+# de la pile ; garde fail-closed testing/nl_test_isolation.py (marqueur, identifiant système, base applicative).
+$iso = Start-NlIsolatedPostgres -Root $root -AppPgUser $PGU -AppPgDb $PGDB -Network nurselearn_default
+Result "cluster_de_test_isole_pret" $iso.Ok "$($iso.Name) $($iso.Error)"
+Invoke-NlIsolatedPsql $iso "CREATE DATABASE nl_validation_226a" | Out-Null
+$isoEnv = Get-NlIsolatedEnv $iso "nl_validation_226a"
 $pyOut = (docker run --rm -v "${root}:/repo" -w /repo/services/api --network nurselearn_default `
-    -e "DATABASE_URL=postgresql+asyncpg://${PGU}:${PGPW}@postgres:5432/nl_validation_226a" `
-    -e "REDIS_URL=redis://:$($envVars['REDIS_PASSWORD'])@redis:6379/0" -e "API_DB_PASSWORD=$($envVars['API_DB_PASSWORD'])" `
-    -e "NL_TEST_ADMIN_DATABASE_URL=postgresql+psycopg://${PGU}:${PGPW}@postgres:5432/nl_validation_226a" -e PYTHONDONTWRITEBYTECODE=1 `
-    python:3.12-slim sh -c "pip install -q --disable-pip-version-check --root-user-action=ignore -e '.[dev]' && alembic upgrade head && python -m app.seed && DATABASE_URL=postgresql+asyncpg://nl_api:$($envVars['API_DB_PASSWORD'])@postgres:5432/nl_validation_226a python -m pytest -v -rs -p no:cacheprovider -p no:logging tests/api/test_editorial_ui_266a.py tests/api/test_editorial.py ; echo NL_PYTEST=`$?" 2>&1 | Out-String)
-Psql "DROP DATABASE IF EXISTS nl_validation_226a WITH (FORCE)" "postgres" | Out-Null
+    -e "REDIS_URL=redis://:$($envVars['REDIS_PASSWORD'])@redis:6379/0" `
+    -e PYTHONDONTWRITEBYTECODE=1 @isoEnv `
+    python:3.12-slim sh -c "pip install -q --disable-pip-version-check --root-user-action=ignore -e '.[dev]' && alembic upgrade head && python -m app.seed && DATABASE_URL=postgresql+asyncpg://nl_api:$($iso.ApiPassword)@$($iso.Host):5432/nl_validation_226a python -m pytest -v -rs -p no:cacheprovider -p no:logging tests/api/test_editorial_ui_266a.py tests/api/test_editorial.py ; echo NL_PYTEST=`$?" 2>&1 | Out-String)
+Stop-NlIsolatedPostgres $iso
 $status = ' (PASSED|FAILED|SKIPPED|ERROR|XFAIL|XPASS)(\s+\[|\s*$)'
 function StatusOf([string]$l) { $m = [regex]::Match($l, $status); if ($m.Success) { $m.Groups[1].Value } else { '' } }
 $lines = @($pyOut -split "`n" | Where-Object { $_ -match '^\S+::test_.+? (PASSED|FAILED|SKIPPED|ERROR|XFAIL|XPASS)(\s+\[|\s*$)' } | ForEach-Object { $_.Trim() })
