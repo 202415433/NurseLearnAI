@@ -279,9 +279,13 @@ $r = Run "Garde de destination : refus du cluster applicatif (faux jeton)" { doc
 Result "garde_refuse_le_cluster_applicatif" ($r.Code -eq 3 -and $r.Out -match "REFUS") ($r.Out -split "`n" | Select-String "REFUS" | Select-Object -Last 1)
 Result "comptes_inchanges_apres_refus" (@(Compare-Object $snapBefore (Snap)).Count -eq 0) "empreintes comparées en mémoire"
 $r = Run "Alembic : upgrade head" { Alembic "upgrade head && alembic current" }
-$upOk = ($r.Code -eq 0 -and $r.Out -match "0003_business_rules")
+# Tête attendue lue dans le dépôt (dernière révision de services/api/alembic/versions) : le contrôle historique
+# visait « 0003_business_rules », tête de la Phase 1.1, devenue obsolète depuis.
+$headRev = (Get-ChildItem "$root\services\api\alembic\versions" -Filter "0*.py" | Sort-Object Name | Select-Object -Last 1).BaseName
+$upOk = ($r.Code -eq 0 -and $headRev -and $r.Out -match ([regex]::Escape($headRev) + " \(head\)"))
+Log "    tête attendue : $headRev"
 Result "alembic_upgrade_head" $upOk
-$r = Run "Vérification de la tête (60 tables, FK, pgvector, HNSW, 0003)" { Verify "verify_head.sql" }
+$r = Run "Vérification de la tête (verify_head.sql : tables, FK, index, déclencheurs, pgvector)" { Verify "verify_head.sql" }
 Result "alembic_head_verifie" ($r.Code -eq 0) (($r.Out -split "`n" | Select-String "OK :") -join "")
 $r = Run "Alembic : upgrade head (idempotence)" { Alembic "upgrade head && alembic current" }
 Result "alembic_idempotent" ($r.Code -eq 0)
@@ -311,10 +315,12 @@ Result "alembic_reapplication" ($r.Code -eq 0 -and $r2.Code -eq 0)
 # Périmètre : schéma et règles métier (database/tests), migrations dont pgvector (test_migrations.py), tests unitaires
 # de l'API (tests/unit). Les tests d'API sur services réels (tests/api : S3, ClamAV, Mailpit) relèvent de la chaîne
 # 2.2.x (validate-phase2.2.4.ps1) ; ils ne sont pas lancés ici pour ne pas être comptés comme ignorés.
-$isoEnv = Get-NlIsolatedEnv $iso "postgres"
+# nl_validation_alembic est à la tête (réapplication ci-dessus) : python -m app.seed y définit les mots de passe de
+# TEST de nl_api et nl_media_scanner dans le cluster jetable (comme l'étape de tests de 2.3.1).
+$isoEnv = Get-NlIsolatedEnv $iso "nl_validation_alembic"
 $r = Run "pytest : schéma, règles métier, migrations (pgvector inclus), tests unitaires de l'API" {
     docker run --rm --network $net -v "${root}:/repo" -w /repo @isoEnv `
-        -e PYTHONDONTWRITEBYTECODE=1 -e DEBIAN_FRONTEND=noninteractive $py sh -c "apt-get update -qq >/dev/null && apt-get install -y -qq postgresql-client >/dev/null && cd services/api && pip install -q --retries 10 --timeout 120 --disable-pip-version-check --root-user-action=ignore -e '.[dev]' && cd /repo && python testing/nl_test_isolation.py && python -m pytest -q -rs -p no:cacheprovider database/tests services/api/tests/test_migrations.py services/api/tests/unit"
+        -e PYTHONDONTWRITEBYTECODE=1 -e DEBIAN_FRONTEND=noninteractive $py sh -c "apt-get update -qq >/dev/null && apt-get install -y -qq postgresql-client >/dev/null && cd services/api && pip install -q --retries 10 --timeout 120 --disable-pip-version-check --root-user-action=ignore -e '.[dev]' && python /repo/testing/nl_test_isolation.py && python -m app.seed >/dev/null && cd /repo && python -m pytest -q -rs -p no:cacheprovider database/tests services/api/tests/test_migrations.py services/api/tests/unit"
 }
 Stop-NlIsolatedPostgres $iso
 $passed = 0; if ($r.Out -match '(\d+) passed') { $passed = [int]$Matches[1] }
