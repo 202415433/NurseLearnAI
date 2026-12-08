@@ -3,7 +3,8 @@
 > **Branche locale `phase-2.3.1-assessment-model`, non poussée.** Aucune PR, aucune fusion. La phase 2.3.1 n'est
 > **pas** intégrée dans `main`. **Validation Windows officielle réussie le 2026-12-03** (§ 6) : 46 / 46 contrôles
 > 2.3.1, 0 échec dans toute la chaîne de non-régression (sur `649dd70`). **Corrections du 2026-12-06 : nouvelle
-> validation Windows complète en attente** (§ 6 ter).
+> validation Windows complète réussie le 2026-12-07** sur `c52262c` (§ 6 quinquies) : 60 / 60 contrôles 2.3.1,
+> 587 contrôles dans toute la chaîne, 0 échec.
 > Base : `main` `57f9b87` (tête `0012`, 79 tables). Traçabilité : [PHASE2.3.1-TRACEABILITY](PHASE2.3.1-TRACEABILITY.md) ;
 > préparation et privilèges : [PHASE2.3.1-READINESS](PHASE2.3.1-READINESS.md) (§ 4.6 : état effectif).
 
@@ -141,8 +142,8 @@ second cluster conforme (`verify_head`, rôle conforme) ; **schéma d'une base m
 identique** (`pg_dump -s`, 6 294 lignes, 0 écart) à celui d'une installation neuve avec 0013 corrigée, construite par
 un administrateur différent.
 
-**Nouvelle validation Windows complète : en attente.** Les 566 contrôles du 2026-12-03 ne valent plus pour le HEAD
-(code de migration et infrastructure de test modifiés).
+Les 566 contrôles du 2026-12-03 ne valent plus pour le HEAD (code de migration et infrastructure de test modifiés) :
+voir § 6 quater (premier passage, invalide) et § 6 quinquies (passage réussi).
 
 ### 6 quater. Premier passage Windows sur `193d8db` (2026-12-06) : 60 contrôles, 7 échecs, corrigés
 
@@ -160,6 +161,51 @@ l'invalident et un nouveau passage complet est requis.
 | R3 : 0 test exécuté | le script visait encore la pile ; la garde l'a **correctement** refusé | script redirigé vers le cluster jetable (1.1 également : Alembic, contrôles, seeds) |
 | `cluster_de_test_supprime` | les guillemets du gabarit `docker inspect` étaient retirés par PowerShell 5.1 : conteneurs jetables non supprimés | lecture des étiquettes en JSON ; nettoyage au démarrage des seuls conteneurs `nl-tests-pg-*` portant l'étiquette `nurselearn.isolated-tests` (nom exact) |
 | `comptes_applicatifs_inchanges_fin_de_passage` | très probablement le re-salage des vérificateurs `nl_api` / `nl_media_scanner` par `app.seed` (conteneur `migrate`) lors des `docker compose up` de la chaîne — comportement applicatif existant, mot de passe inchangé | instantané scindé par clé (attributs, vérificateur, propriétaires et ACL) ; seul un changement de vérificateur de ces deux rôles est accepté, **et seulement** si une connexion avec le mot de passe de `.env` réussit ; toute autre différence échoue avec la clé en cause (sans valeur). À confirmer par le prochain passage |
+
+### 6 quinquies. Validation Windows complète réussie sur `c52262c` (2026-12-07)
+
+Journal : `docs/validation-logs/phase2.3.1-20261207-175344.log` (non versionné). Sauvegarde chiffrée préalable
+conforme ; cluster jetable limité à 1 536 Mo de tmpfs et 1 536 Mo de mémoire ; aucun seuil abaissé ; aucune
+application de l'utilisateur fermée.
+
+| Script | Contrôles | Échecs |
+|---|---|---|
+| 2.3.1 | 60 | 0 |
+| 2.2.6-a | 58 | 0 |
+| 2.2.4 | 78 | 0 |
+| 2.2.3-e (e3) | 86 | 0 |
+| 2.2.3-d | 31 | 0 |
+| R3 | 33 | 0 |
+| D14 | 23 | 0 |
+| 2.2.3-c | 31 | 0 |
+| 2.2.3-b | 19 | 0 |
+| 2.2.3-a | 18 | 0 |
+| 2.2.2-c | 11 | 0 |
+| 2.2.2-b | 12 | 0 |
+| 2.2.2-a | 16 | 0 |
+| 2.2.1 | 16 | 0 |
+| 2.1 | 42 | 0 |
+| 1.2 | 53 | 0 |
+| **Total** | **587** | **0** |
+
+Preuves propres aux corrections du 2026-12-06 :
+
+- **EX-44** : 6 tests de concurrence à connexions indépendantes réussis dans le cluster jetable.
+- **EX-45** : 10 tests réussis ; le rôle `nl_assessment_owner` **existant sous Windows** est conforme aux règles
+  strictes (`database/checks/role_assessment_owner.sql`, lecture seule) ; schéma Windows (0013 d'origine) et
+  installation neuve (0013 corrigée) **identiques** (`pg_dump -s`, 6 294 lignes, 0 écart), révision Alembic identique ;
+  0013 non rejouée, `alembic_version` non modifiée, aucun downgrade.
+- **EX-46 / EV-3** : toutes les suites privilégiées de la chaîne exécutées dans des clusters jetables (identifiant
+  système différent de la pile), supprimés en fin d'étape ; 7 conteneurs restés du passage précédent supprimés au
+  démarrage (étiquette et nom exact vérifiés) ; garde : refus démontré contre la pile avec un faux jeton, **avant toute
+  mutation**, comptes identiques après le refus ; 13 tests de la garde réussis ; en fin de passage, 11 empreintes
+  de comptes comparées en mémoire (valeurs jamais affichées) : **aucun écart inattendu** ; seuls les vérificateurs
+  de `nl_api` et `nl_media_scanner` ont été re-salés par le provisionnement existant (`app.seed`), mot de passe
+  inchangé (connexion vérifiée) ; connexions de service intactes ; worker antivirus fonctionnel (28 204 signatures) ;
+  aucun verdict antivirus artificiel.
+
+Non exécuté sous Windows : `scripts/validate-phase1.1.ps1` (hors de la chaîne de non-régression, comme lors des
+validations précédentes) ; sa redirection vers le cluster jetable n'est donc **pas** validée sous Windows.
 
 ## 7. Risques résiduels
 

@@ -251,7 +251,7 @@ fichier corrigé identique au schéma Windows (hors jetons), puis validation Win
 | Mesures en place | `649dd70` (mot de passe transmis, contrôle de connexion) ; audit et reproduction en isolation |
 | Mesures proposées | § 9.4 |
 | Tests associés | reproduction en isolation (§ 9.1, 9.2) ; tests de garde proposés |
-| **Statut** | Correction structurelle **autorisée le 2026-12-06 et livrée** (VALIDATION § 6 ter) ; testée en isolation ; **traité sur le périmètre testé seulement après** la validation Windows complète (tests privilégiés sur un autre cluster, garde opérationnelle, refus démontré, comptes inchangés, validations futures systématiquement redirigées) |
+| **Statut** | Correction structurelle **autorisée le 2026-12-06 et livrée** (VALIDATION § 6 ter) ; testée en isolation ; validation Windows complète réussie le 2026-12-07 sur `c52262c` (VALIDATION § 6 quinquies) : **traité sur le périmètre testé** (suites privilégiées de la chaîne 1.2 → 2.3.1 et CI) ; non couvert : `validate-phase1.1.ps1`, non exécuté sous Windows |
 
 ## 11. Tests complémentaires ajoutés (exécutés en cluster isolé)
 
@@ -261,5 +261,5 @@ fichier corrigé identique au schéma Windows (hors jetons), puis validation Win
 | `database/tests/test_assessment_numeric_contract.py` | 3 (évaluations à poids différents, bornes, cas limites) | 3 / 3 |
 | Suite SQL complète, cluster isolé, mots de passe d'exploitation fournis | 269 | 269 / 269 |
 
-Ces fichiers sont nouveaux : **ils n'ont pas été exécutés sous Windows** et les 566 contrôles de `649dd70` ne les
-couvrent pas.
+Mise à jour du 2026-12-07 : ces deux fichiers ont été exécutés sous Windows, dans le cluster jetable, lors de la
+validation réussie sur `c52262c` (8 / 8 et 3 / 3 ; VALIDATION § 6 quinquies).
