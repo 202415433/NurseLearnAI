@@ -207,6 +207,8 @@ retire. Le contrôle de connexion après les tests ne prouve pas l'absence d'alt
 | tests adversariaux (S-20, S-43…) | tentatives `ALTER ROLE`, `GRANT`, `SET ROLE` **en `nl_api`** | refusées (sans effet) |
 
 Redirection appliquée le 2026-12-06 : ces 9 scripts, `test-db.ps1` et la CI utilisent désormais un cluster jetable.
+Mise à jour du 2026-12-07 : les 9 scripts sont validés sous Windows (chaîne sur `c52262c`, 1.1 sur `c6534bc` :
+50 / 50, sans redémarrage ni mutation du PostgreSQL applicatif) ; `test-db.ps1` non exécuté sous Windows.
 Comptes administrateurs : toutes les fixtures `db`/`build_db`/`scratch` (superutilisateur du cluster ciblé), les
 tests API (`NL_TEST_ADMIN_DATABASE_URL`). Scripts Windows qui exécutent ces tests **sur le cluster de la pile** :
 1.1, 1.2, 2.2.3-c, 2.2.3-d, 2.2.3-e, R3, 2.2.4, 2.2.6-a, 2.3.1. La CI utilise des conteneurs de service jetables

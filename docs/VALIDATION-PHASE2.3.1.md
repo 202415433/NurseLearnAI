@@ -5,6 +5,7 @@
 > 2.3.1, 0 échec dans toute la chaîne de non-régression (sur `649dd70`). **Corrections du 2026-12-06 : nouvelle
 > validation Windows complète réussie le 2026-12-07** sur `c52262c` (§ 6 quinquies) : 60 / 60 contrôles 2.3.1,
 > 587 contrôles dans toute la chaîne, 0 échec.
+> Validation complémentaire de 1.1 sur `c6534bc` (§ 6 sexies) : 50 / 50 ; audits et exception `minimatch` (§ 6 septies).
 > Base : `main` `57f9b87` (tête `0012`, 79 tables). Traçabilité : [PHASE2.3.1-TRACEABILITY](PHASE2.3.1-TRACEABILITY.md) ;
 > préparation et privilèges : [PHASE2.3.1-READINESS](PHASE2.3.1-READINESS.md) (§ 4.6 : état effectif).
 
@@ -207,6 +208,75 @@ Preuves propres aux corrections du 2026-12-06 :
 Non exécuté sous Windows : `scripts/validate-phase1.1.ps1` (hors de la chaîne de non-régression, comme lors des
 validations précédentes) ; sa redirection vers le cluster jetable n'est donc **pas** validée sous Windows.
 
+### 6 sexies. Validation complémentaire de `validate-phase1.1.ps1` (2026-12-07) — distincte des 587 contrôles
+
+Les **587 contrôles** restent le résultat du passage complet sur **`c52262c`** ; ils ne sont pas réattribués. Le
+script 1.1 n'appartient pas à la chaîne de non-régression (aucun autre script ni la CI ne l'appelle) et sa
+correction ne touche aucun mécanisme partagé (`nl-isolated-postgres.ps1`, migrations, code applicatif inchangés) :
+aucune autre suite n'est à revalider.
+
+**Audit préalable (ancienne version)** : base `nl_validation_persist` créée et supprimée sur le cluster applicatif ;
+**redémarrage du PostgreSQL applicatif** ; pytest avec `pytest` et `psycopg` seulement (collecte de `tests/unit`
+impossible sans `app` ni `pydantic`), sans `DATABASE_URL` (`tests/api` ignoré au niveau du module, donc
+`pgvector_test_non_ignore` en échec) ; garde non appelée avant Alembic ; aucun relevé avant/après.
+
+**Corrections (`1fa7fcc`, `c6534bc`, script 1.1 seulement)** :
+
+- persistance sur un PostgreSQL de **test** jetable (`pgvector/pgvector:pg16`, volume Docker de test étiqueté
+  `nurselearn.isolated-tests`, réseau `none`) : données synthétiques et vecteur, **redémarrage réel** du conteneur
+  de test prouvé par `pg_postmaster_start_time`, même stockage (identifiant système), relecture, suppression du seul
+  conteneur et du seul volume créés (étiquette et nom exact) ; le PostgreSQL applicatif n'est plus ni modifié ni
+  redémarré ;
+- garde de destination (`testing/nl_test_isolation.py`) avant chaque commande Alembic et avant pytest ; preuve
+  négative contre la pile (faux jeton, aucun mot de passe : refus, code 3) et comptes comparés ;
+- pytest avec les dépendances officielles (`pip install -e '.[dev]'`), `DATABASE_URL` vers le cluster jetable,
+  `python -m app.seed` sur la base de test pour les mots de passe de **test** de `nl_api` et `nl_media_scanner` ;
+  périmètre `database/tests`, `test_migrations.py` (pgvector), `tests/unit` ; 0 ignoré exigé, au moins 331 réussis ;
+  `tests/api` (services réels) relève de 2.2.4 ;
+- tête Alembic attendue lue dans le dépôt et vérifiée exactement (le contrôle visait encore `0003_business_rules`) ;
+- inventaire et empreintes avant/après en lecture seule (comptes, connexions de service, worker, volumes, données,
+  objets S3, révision, 17 tables d'évaluation, ressources de test).
+
+| Passage | Commit | Contrôles | Réussis | Échoués | Ignorés | Statut |
+|---|---|---|---|---|---|---|
+| 1 (20 h 16) | `1fa7fcc` | 50 | 45 | 5 | 0 | **invalide** : tête attendue obsolète (`alembic_upgrade_head`, puis `alembic_downgrade_base` et `alembic_base_vide` par dépendance) ; mots de passe de test absents (`pytest_base_de_donnees` 261 réussis / 70 échoués, `pgvector_test_non_ignore`) |
+| 2 (20 h 51) | `c6534bc` | 50 | **50** | **0** | **0** | **réussi** — journal `phase1.1-20261207-205121.log` (non versionné) |
+
+Preuves du passage 2 : persistance — serveur de test redémarré (01:51:45 → 01:51:49 UTC), même stockage, donnée
+et vecteur relus, ressources supprimées ; isolation — cluster `nl-tests-pg-20261207205152-e35431` prouvé avant
+chaque mutation, refus de la pile (code 3), comptes identiques après le refus ; pytest **331 réussis, 0 échoué,
+0 ignoré** ; Alembic up → idempotence → seeds ×2 → down base (base vide) → up (84 tables) ; après passage : 11
+empreintes identiques (aucun re-salage), connexions `nl_api` / `nl_media_scanner` conformes, worker fonctionnel
+(28 204 signatures), 5 volumes, données et objets S3 (206 / 179) identiques, révision `0013`, 17 tables vides,
+aucune ressource de test restante.
+
+### 6 septies. Audits de dépendances et exception temporaire `minimatch`
+
+Résultats exacts (2026-12-07) : **npm audit : 1 vulnérabilité faible, 0 modérée, 0 élevée, 0 critique** (515
+dépendances) ; **pip-audit : 0 vulnérabilité connue**. Les contrôles de la CI et des scripts restent au seuil
+`--audit-level=high` (inchangé) ; l'absence de vulnérabilité élevée ou critique n'est pas une absence totale.
+
+**Exception temporaire acceptée par l'utilisateur le 2026-12-07** — portée : cet avis seul.
+
+| Élément | Valeur |
+|---|---|
+| Avis | [GHSA-3924-r96c-gp9w](https://github.com/advisories/GHSA-3924-r96c-gp9w) — CVE-2026-141514 — publié le 2026-12-04 |
+| Paquet, versions | `minimatch` ≥ 11.0.6, ≤ 11.0.9 (installée : 11.0.9) ; corrigée : 11.0.10 |
+| Gravité | faible ; CVSS 3.1 = 3,7 (`AV:N/AC:H/PR:N/UI:N/S:U/C:N/I:L/A:N`) ; CWE-1321 |
+| Nature | une clé `__proto__` dans les options passées à `minimatch()` peut empoisonner le cache global de motifs (sensibilité à la casse) pour les appels suivants |
+| Périmètre réel | dépendance **transitive de développement** : `node_modules/@typescript-eslint/typescript-estree/node_modules/minimatch` (outillage ESLint) ; `node_modules/minimatch` 3.1.5 non concernée |
+| Exposition en production | **aucune** : absente du bundle et des images servies ; options fournies par la configuration ESLint du dépôt, jamais par un utilisateur |
+| Origine | `package.json` et `package-lock.json` inchangés depuis `main` (`57f9b87`) : également présente sur `main` ; audits du 1er et du 3 décembre à 0, avis publié ensuite |
+| Correction prévue | branche dédiée `security-npm-minimatch` après la fusion de 2.3.1 (feuille de route) |
+| Expiration | à l'intégration de 2.3.1, **avant le démarrage de 2.2.6-b** |
+| Conditions | aucune modification de `package.json` / `package-lock.json` dans cette branche ; vulnérabilité non masquée ; seuil CI inchangé ; toute nouvelle vulnérabilité exige une nouvelle décision |
+
+### 6 octies. Tests ignorés localement
+
+Comptés séparément : **465 réussis localement**, **113 ignorés localement** (RustFS, ClamAV, Mailpit absents ;
+jamais comptés comme réussis), **578 exécutés et réussis sous Windows** avec les services réels (2.2.4, passage du
+2026-12-07 sur `c52262c`). Liste nominative et correspondance : [PHASE2.3.1-TESTS-IGNORES-LOCAUX](PHASE2.3.1-TESTS-IGNORES-LOCAUX.md).
+
 ## 7. Risques résiduels
 
 Aucun risque n'est fermé par 2.3.1.
@@ -229,7 +299,8 @@ Aucun risque n'est fermé par 2.3.1.
 | Audit de sécurité externe | Conservé (bloquant) |
 | **Nouveau — EV-1** : `nl_enforce_ownership()` réattribuera à `nl_owner` toute fonction de `nl_assessment_owner` | à traiter en 2.3.2 avant la première fonction sensible |
 | **Nouveau — EV-2** : écritures de tentatives réservées aux sessions privilégiées tant que F1–F5 n'existent pas | sans effet en 2.3.1 (aucune voie applicative) ; à lever en 2.3.2 |
-| **Nouveau — EV-3** : isolation insuffisante des tests modifiant les rôles PostgreSQL (incident du worker, 2 et 3 déc.) | correction structurelle livrée et testée en isolation (§ 6 ter) ; **traité sur le périmètre testé seulement après la validation Windows complète** |
+| **Nouveau — EV-3** : isolation insuffisante des tests modifiant les rôles PostgreSQL (incident du worker, 2 et 3 déc.) | **résolu sur l'ensemble du périmètre inventorié et testé** : les 9 scripts de l'inventaire (AUDIT § 9.3) validés sous Windows dans un cluster jetable (8 dans la chaîne sur `c52262c`, § 6 quinquies ; 1.1 sur `c6534bc`, § 6 sexies). Hors preuve Windows : `test-db.ps1` (outil de développement, non exécuté sous Windows) ; jobs CI `database` et `api` (redirigés, exécutés au premier push). Une modification future de l'infrastructure de test n'est **pas** sûre par construction : garde, preuve négative et comparaison des comptes restent obligatoires dans les validations futures |
+| **Exception temporaire — `minimatch` GHSA-3924-r96c-gp9w** (faible, développement seulement, présente sur `main`) | acceptée le 2026-12-07 (§ 6 septies) ; expire à l'intégration de 2.3.1, avant 2.2.6-b ; correction : `security-npm-minimatch` |
 
 ## 8. Conditions avant production
 

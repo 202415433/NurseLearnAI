@@ -196,4 +196,13 @@ Aucune tentative réelle ne sera accessible aux apprenants avant la livraison de
 |---|---|
 | EV-1 — `nl_enforce_ownership()` réattribuerait à `nl_owner` toute fonction de `nl_assessment_owner` | ouvert ; à traiter en 2.3.2 avant la première fonction sensible |
 | EV-2 — écritures de tentatives réservées aux sessions privilégiées tant que F1–F5 n'existent pas | ouvert ; sans voie applicative en 2.3.1 |
-| EV-3 — isolation insuffisante des tests modifiant les rôles PostgreSQL | **correction structurelle livrée** (cluster jetable, garde fail-closed, CI et scripts redirigés) ; testée en isolation ; validation Windows complète réussie le 2026-12-07 (comptes inchangés hors re-salage vérifié, refus démontré avant mutation) : **traité sur le périmètre testé** (suites privilégiées de la chaîne 1.2 → 2.3.1 et CI) ; `validate-phase1.1.ps1` non exécuté sous Windows |
+| EV-3 — isolation insuffisante des tests modifiant les rôles PostgreSQL | **résolu sur l'ensemble du périmètre inventorié et testé** (2026-12-07) : cluster jetable, garde fail-closed, preuve négative, comptes comparés ; 9 / 9 scripts de l'inventaire validés sous Windows (chaîne sur `c52262c` : 587 / 587 ; 1.1 sur `c6534bc` : 50 / 50). Hors preuve Windows : `test-db.ps1` ; CI exécutée au premier push. Protections à conserver dans toutes les validations futures ; aucune garantie automatique pour une infrastructure modifiée |
+| Exception `minimatch` GHSA-3924-r96c-gp9w | temporaire, acceptée le 2026-12-07 ; expire à l'intégration de 2.3.1, avant 2.2.6-b (VALIDATION § 6 septies) |
+
+## Opérations privilégiées : tests, provisionnement et re-salage (EV-3)
+
+| Catégorie | Où | Opérations | Statut |
+|---|---|---|---|
+| Tests privilégiés | cluster PostgreSQL **jetable** uniquement (conteneur `nl-tests-pg-*` ou service CI) | `CREATE/ALTER ROLE`, `CREATE DATABASE`, migrations up/down, mots de passe de **test** (`app.seed` sur une base de test), adversariaux | garde fail-closed avant toute mutation ; refus démontré contre la pile ; cluster supprimé en fin d'étape |
+| Provisionnement légitime | cluster **applicatif** (conteneur `migrate` lancé par `docker compose up`) | `alembic upgrade head` ; `python -m app.seed` : `ALTER ROLE nl_api / nl_media_scanner LOGIN PASSWORD` depuis `.env` | comportement applicatif existant, **non modifié en 2.3.1** |
+| Re-salage des vérificateurs | effet du provisionnement ci-dessus | le vérificateur SCRAM change, le mot de passe ne change pas | accepté par les validations **seulement** pour ces deux comptes **et** si la connexion avec le mot de passe de `.env` réussit ; tout autre écart échoue |
