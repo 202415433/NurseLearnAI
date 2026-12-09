@@ -20,6 +20,7 @@
 # Ne supprime aucun volume ni aucune donnée. Journal : docs\validation-logs\phase2.2.6a-<date>.log
 # =============================================================================
 $ErrorActionPreference = "Continue"
+. "$PSScriptRoot\nl-isolated-postgres.ps1"   # EV-3 : cluster PostgreSQL de test jetable (suites privilégiées)
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $OutputEncoding = New-Object System.Text.UTF8Encoding $false
 
@@ -72,13 +73,15 @@ if ($preCode -ne 0) {
 # -----------------------------------------------------------------------------
 $branch = git branch --show-current 2>$null
 Log "Git : $branch @ $(git rev-parse --short HEAD 2>$null)"
-Result "branche_2_2_6a" ($branch -like "phase-2.2.6a*") $branch
+$later = $branch -match '^phase-2\.3\.1-'                 # enchaîné par validate-phase2.3.1.ps1 (0013 contrôlée là)
+Result "branche_2_2_6a" ($branch -like "phase-2.2.6a*" -or $later) $branch
 $dirty = (git status --porcelain --untracked-files=no 2>$null | Where-Object { $_ -notmatch 'docs/validation-logs' }) -join " "
 Result "git_sans_modification_locale" ([string]::IsNullOrWhiteSpace($dirty)) $dirty
 $hist = (git diff --diff-filter=MD --name-only origin/main...HEAD -- database/schema services/api/alembic/versions 2>$null) -join " "
 Result "migrations_historiques_inchangees" ([string]::IsNullOrWhiteSpace($hist)) $hist
 $added = (git diff --diff-filter=A --name-only origin/main...HEAD -- database/schema services/api/alembic/versions 2>$null) -join " "
-Result "aucune_migration_ajoutee" ([string]::IsNullOrWhiteSpace($added)) $added
+$only0013 = "database/schema/0013_assessment_versioning.sql database/schema/0013_assessment_versioning_down.sql services/api/alembic/versions/0013_assessment_versioning.py"
+Result "aucune_migration_ajoutee" ([string]::IsNullOrWhiteSpace($added) -or ($later -and $added -eq $only0013)) $added
 $files = @(
     "apps\web\app\[locale]\edition\relecture\page.tsx", "apps\web\app\[locale]\edition\relecture\[kind]\[id]\page.tsx",
     "apps\web\app\[locale]\edition\relecture\[kind]\[id]\comparer\page.tsx", "apps\web\app\[locale]\edition\sources\page.tsx",
@@ -147,14 +150,17 @@ if (-not $reg) {
 # -----------------------------------------------------------------------------
 Log ""; Log ">>> Tests propres à 2.2.6-a : pytest éditoriaux (PostgreSQL et Redis réels) et Vitest éditorial"
 docker compose --profile media up -d --wait 2>&1 | Out-Null
-Psql "DROP DATABASE IF EXISTS nl_validation_226a WITH (FORCE)" "postgres" | Out-Null
-Psql "CREATE DATABASE nl_validation_226a" "postgres" | Out-Null
+# EV-3 : suites privilégiées (migrations, rôles de cluster) sur un PostgreSQL de TEST JETABLE, jamais sur celui
+# de la pile ; garde fail-closed testing/nl_test_isolation.py (marqueur, identifiant système, base applicative).
+$iso = Start-NlIsolatedPostgres -Root $root -AppPgUser $PGU -AppPgDb $PGDB -Network nurselearn_default
+Result "cluster_de_test_isole_pret" $iso.Ok "$($iso.Name) $($iso.Error)"
+Invoke-NlIsolatedPsql $iso "CREATE DATABASE nl_validation_226a" | Out-Null
+$isoEnv = Get-NlIsolatedEnv $iso "nl_validation_226a"
 $pyOut = (docker run --rm -v "${root}:/repo" -w /repo/services/api --network nurselearn_default `
-    -e "DATABASE_URL=postgresql+asyncpg://${PGU}:${PGPW}@postgres:5432/nl_validation_226a" `
-    -e "REDIS_URL=redis://:$($envVars['REDIS_PASSWORD'])@redis:6379/0" -e "API_DB_PASSWORD=$($envVars['API_DB_PASSWORD'])" `
-    -e "NL_TEST_ADMIN_DATABASE_URL=postgresql+psycopg://${PGU}:${PGPW}@postgres:5432/nl_validation_226a" -e PYTHONDONTWRITEBYTECODE=1 `
-    python:3.12-slim sh -c "pip install -q --disable-pip-version-check --root-user-action=ignore -e '.[dev]' && alembic upgrade head && python -m app.seed && DATABASE_URL=postgresql+asyncpg://nl_api:$($envVars['API_DB_PASSWORD'])@postgres:5432/nl_validation_226a python -m pytest -v -rs -p no:cacheprovider -p no:logging tests/api/test_editorial_ui_266a.py tests/api/test_editorial.py ; echo NL_PYTEST=`$?" 2>&1 | Out-String)
-Psql "DROP DATABASE IF EXISTS nl_validation_226a WITH (FORCE)" "postgres" | Out-Null
+    -e "REDIS_URL=redis://:$($envVars['REDIS_PASSWORD'])@redis:6379/0" `
+    -e PYTHONDONTWRITEBYTECODE=1 @isoEnv `
+    python:3.12-slim sh -c "pip install -q --disable-pip-version-check --root-user-action=ignore -e '.[dev]' && alembic upgrade head && python -m app.seed && DATABASE_URL=postgresql+asyncpg://nl_api:$($iso.ApiPassword)@$($iso.Host):5432/nl_validation_226a python -m pytest -v -rs -p no:cacheprovider -p no:logging tests/api/test_editorial_ui_266a.py tests/api/test_editorial.py ; echo NL_PYTEST=`$?" 2>&1 | Out-String)
+Stop-NlIsolatedPostgres $iso
 $status = ' (PASSED|FAILED|SKIPPED|ERROR|XFAIL|XPASS)(\s+\[|\s*$)'
 function StatusOf([string]$l) { $m = [regex]::Match($l, $status); if ($m.Success) { $m.Groups[1].Value } else { '' } }
 $lines = @($pyOut -split "`n" | Where-Object { $_ -match '^\S+::test_.+? (PASSED|FAILED|SKIPPED|ERROR|XFAIL|XPASS)(\s+\[|\s*$)' } | ForEach-Object { $_.Trim() })
@@ -245,9 +251,10 @@ $objLost = 0
 if ($invBefore -and $invAfter) { foreach ($p in $invBefore.PSObject.Properties) { if ($p.Name -ne 'ok' -and [int]$invAfter.($p.Name) -lt [int]$p.Value) { $objLost++ } } } else { $objLost = -1 }
 Result "aucun_objet_s3_perdu" ($objLost -eq 0) "avant=$($invBefore | ConvertTo-Json -Compress) après=$($invAfter | ConvertTo-Json -Compress)"
 $rev = Psql "SELECT version_num FROM alembic_version"
-Result "migration_toujours_0012" ($rev -eq "0012_enrollment_learning_journey") $rev
+Result "migration_toujours_0012" ($rev -eq "0012_enrollment_learning_journey" -or ($later -and $rev -eq "0013_assessment_versioning")) $rev
 $tablesAfter = Psql $TABLES
-Result "toujours_79_tables" ($tablesBefore -eq "79" -and $tablesAfter -eq "79") "avant=$tablesBefore après=$tablesAfter"
+$expT = if ($later) { "84" } else { "79" }
+Result "toujours_79_tables" ($tablesBefore -eq $expT -and $tablesAfter -eq $expT) "avant=$tablesBefore après=$tablesAfter"
 $rpAfter = Psql $ROLES_PERMS
 Result "aucun_role_ni_permission_ajoutes" ($rpAfter -eq $rpBefore) "avant=[$rpBefore] après=[$rpAfter] (rôles applicatifs, permissions, attributions, rôles PostgreSQL)"
 $med = Psql "SELECT count(*) FROM program_releases r JOIN programs p ON p.id = r.program_id WHERE p.is_medical AND r.status = 'published'"

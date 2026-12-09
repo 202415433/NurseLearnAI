@@ -146,6 +146,14 @@ def test_security_definer_functions_are_justified_and_locked(db):
         "nl_media_set_legal_hold|nl_owner|search_path=public, pg_temp|false|true",
         "nl_media_usage_row|nl_owner|search_path=public, pg_temp|false|false",  # interne à la réservation
         "nl_program_set_enrollment_policy|nl_owner|search_path=public, pg_temp|false|true",
+        # 0013 : cascade de publication (version de module publiée → versions de quiz → versions de question), appelée
+        # par le déclencheur quand l'API publie une édition ; sans effet hors d'une version de module publiée.
+        "nl_publish_cited_quiz_versions|nl_owner|search_path=public, pg_temp|false|true",
+        # 0013 (2.3.1) : liens question → objectif d'une version en brouillon et retrait de sécurité, par fonctions
+        # contrôlées (acteur déclaré, permission dans la portée, verrou de la version, journal d'audit) ; aucune ne
+        # lit un corrigé, donc propriétaire nl_owner (nl_assessment_owner ne possède rien en 2.3.1).
+        "nl_question_objective_set|nl_owner|search_path=public, pg_temp|false|true",
+        "nl_question_retract|nl_owner|search_path=public, pg_temp|false|true",
         "nl_release_retract|nl_owner|search_path=public, pg_temp|false|true",
     ]
 

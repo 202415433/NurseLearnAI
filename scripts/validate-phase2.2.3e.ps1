@@ -33,6 +33,7 @@
 # =============================================================================
 param([ValidateSet('e1', 'e2', 'e3')][string]$Stage = 'e1')
 $ErrorActionPreference = "Continue"
+. "$PSScriptRoot\nl-isolated-postgres.ps1"   # EV-3 : cluster PostgreSQL de test jetable (suites privilégiées)
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 # Sans BOM : la sonde S3 est transmise à Python par l'entrée standard des conteneurs.
 $OutputEncoding = New-Object System.Text.UTF8Encoding $false
@@ -69,7 +70,7 @@ function HttpCode([string]$uri, [hashtable]$headers = @{}) {
 Log "NurseLearn AI — validation 2.2.3-e, étape $Stage (médias : rattachement, conservation, FreshClam, interfaces) — $(Get-Date -Format o)"
 $branch = git branch --show-current 2>$null
 Log "Git : $branch @ $(git rev-parse --short HEAD 2>$null)"
-Result "branche_2_2_3d" ($branch -like "phase-2.2.3[d-z]*" -or $branch -match '^phase-2\.2\.[4-9]') $branch
+Result "branche_2_2_3d" ($branch -like "phase-2.2.3[d-z]*" -or $branch -match '^phase-2\.(2\.[4-9]|3\.1-)') $branch
 $dirty = (git status --porcelain --untracked-files=no 2>$null | Where-Object { $_ -notmatch 'docs/validation-logs' }) -join " "
 Result "git_sans_modification_locale" ([string]::IsNullOrWhiteSpace($dirty)) $dirty
 $hist = (git diff --diff-filter=MD --name-only origin/main...HEAD -- database/schema services/api/alembic/versions 2>$null) -join " "
@@ -153,7 +154,7 @@ docker compose --profile media up -d 2>&1 | Out-Null
 $rev = Psql "SELECT version_num FROM alembic_version"
 Result "migration_0010_appliquee" ($rev -match '^(0010|001[1-9]|00[2-9][0-9])_') $rev
 $verify = (docker compose exec -T postgres psql -U $PGU -d $PGDB -X -q -v ON_ERROR_STOP=1 -f /database/checks/verify_head.sql 2>&1 | ForEach-Object { "$_" }) -join " "
-Result "verify_head_76_tables_0010" ($verify -match "OK : (76|79) tables") (($verify -replace '\s+', ' ').Trim())
+Result "verify_head_76_tables_0010" ($verify -match "OK : (76|79|84) tables") (($verify -replace '\s+', ' ').Trim())
 $priv = Psql "SELECT has_table_privilege('nl_api','lesson_version_media','INSERT') || ',' || has_table_privilege('nl_api','lesson_version_media','DELETE') || ',' || has_column_privilege('nl_api','media_assets','legal_hold','UPDATE') || ',' || has_table_privilege('nl_api','media_legal_hold_events','INSERT') || ',' || has_function_privilege('nl_api','nl_media_attach(uuid,uuid)','EXECUTE') || ',' || has_function_privilege('nl_api','nl_media_detach(uuid,uuid)','EXECUTE') || ',' || has_function_privilege('nl_api','nl_media_set_legal_hold(uuid,boolean,text)','EXECUTE') || ',' || has_function_privilege('public','nl_media_attach(uuid,uuid)','EXECUTE')"
 Result "api_sans_ecriture_directe_fonctions_controlees" ($priv -eq "false,false,false,false,true,true,true,false") "INSERT/DELETE rattachements, UPDATE legal_hold, INSERT journal, EXECUTE x3, PUBLIC = $priv"
 $holdRoles = Psql "SELECT string_agg(r.code, ',') FROM role_permissions rp JOIN roles r ON r.id = rp.role_id WHERE rp.permission_code = 'media:legal_hold'"
@@ -214,21 +215,23 @@ Result "freshclam_indisponible_clamd_continue_fraicheur_exigee" ($hc -eq "health
 # 5. E1 — pytest sur la pile réelle (PostgreSQL, Redis, RustFS, ClamAV)
 # -----------------------------------------------------------------------------
 Log ""; Log ">>> E1 : pytest — SQL adversariaux 0010, D14, rattachement, conservation, ClamAV réel, diffusion"
-Psql "DROP DATABASE IF EXISTS nl_validation_e1 WITH (FORCE)" "postgres" | Out-Null
-Psql "CREATE DATABASE nl_validation_e1" "postgres" | Out-Null
+# EV-3 : suites privilégiées (migrations, rôles de cluster) sur un PostgreSQL de TEST JETABLE, jamais sur celui
+# de la pile ; garde fail-closed testing/nl_test_isolation.py (marqueur, identifiant système, base applicative).
+$iso = Start-NlIsolatedPostgres -Root $root -AppPgUser $PGU -AppPgDb $PGDB -Network nurselearn_default
+Result "cluster_de_test_isole_pret" $iso.Ok "$($iso.Name) $($iso.Error)"
+Invoke-NlIsolatedPsql $iso "CREATE DATABASE nl_validation_e1" | Out-Null
+$isoEnv = Get-NlIsolatedEnv $iso "nl_validation_e1"
 $cid = (docker create -v "${root}:/repo" -w /repo --network nurselearn_default `
-    -e "DATABASE_URL=postgresql+asyncpg://${PGU}:${PGPW}@postgres:5432/nl_validation_e1" `
     -e "REDIS_URL=redis://:$($envVars['REDIS_PASSWORD'])@redis:6379/0" `
     -e NL_TEST_S3_ENDPOINT=http://s3:9000 -e NL_TEST_S3_KIND=rustfs -e "S3_ACCESS_KEY=$S3AK" -e "S3_SECRET_KEY=$rootSk" `
-    -e NL_TEST_CLAMD_HOST=clamd -e NL_TEST_CLAMD_PORT=3310 -e "NL_TEST_SCANNER_PASSWORD=$($envVars['MEDIA_SCANNER_DB_PASSWORD'])" `
-    -e "API_DB_PASSWORD=$($envVars['API_DB_PASSWORD'])" -e "NL_TEST_API_PASSWORD=$($envVars['API_DB_PASSWORD'])" -e "NL_TEST_ADMIN_DATABASE_URL=postgresql+psycopg://${PGU}:${PGPW}@postgres:5432/nl_validation_e1" `
-    -e NL_TEST_PGHOST=postgres -e NL_TEST_PGPORT=5432 -e NL_TEST_PGUSER=$PGU -e PGPASSWORD=$PGPW -e PYTHONDONTWRITEBYTECODE=1 -e DEBIAN_FRONTEND=noninteractive `
-    python:3.12-slim sh -c "apt-get update -qq >/dev/null && apt-get install -y -qq postgresql-client >/dev/null && cd services/api && pip install -q --disable-pip-version-check --root-user-action=ignore -e '.[dev]' && alembic upgrade head && python -m app.seed && cd /repo && python -m pytest -v -rs -p no:cacheprovider -p no:logging database/tests/test_media_editorial_permissions.py database/tests/test_postgres_roles.py database/tests/test_media_foundation.py database/tests/test_media_scanner_role.py ; a=`$? ; cd /repo/services/api && DATABASE_URL=postgresql+asyncpg://nl_api:$($envVars['API_DB_PASSWORD'])@postgres:5432/nl_validation_e1 python -m pytest -v -rs -p no:cacheprovider -p no:logging tests/unit/test_clamav_freshness.py tests/api/test_media_attachments.py tests/api/test_media_delivery.py tests/api/test_media_scan.py tests/api/test_editorial.py ; b=`$? ; echo NL_PYTEST_CODES=`$a/`$b ; [ `$a -eq 0 ] && exit `$b ; exit `$a" 2>&1).Trim()
+    -e NL_TEST_CLAMD_HOST=clamd -e NL_TEST_CLAMD_PORT=3310 `
+    @isoEnv -e PYTHONDONTWRITEBYTECODE=1 -e DEBIAN_FRONTEND=noninteractive `
+    python:3.12-slim sh -c "apt-get update -qq >/dev/null && apt-get install -y -qq postgresql-client >/dev/null && cd services/api && pip install -q --disable-pip-version-check --root-user-action=ignore -e '.[dev]' && alembic upgrade head && python -m app.seed && cd /repo && python -m pytest -v -rs -p no:cacheprovider -p no:logging database/tests/test_media_editorial_permissions.py database/tests/test_postgres_roles.py database/tests/test_media_foundation.py database/tests/test_media_scanner_role.py ; a=`$? ; cd /repo/services/api && DATABASE_URL=postgresql+asyncpg://nl_api:$($iso.ApiPassword)@$($iso.Host):5432/nl_validation_e1 python -m pytest -v -rs -p no:cacheprovider -p no:logging tests/unit/test_clamav_freshness.py tests/api/test_media_attachments.py tests/api/test_media_delivery.py tests/api/test_media_scan.py tests/api/test_editorial.py ; b=`$? ; echo NL_PYTEST_CODES=`$a/`$b ; [ `$a -eq 0 ] && exit `$b ; exit `$a" 2>&1).Trim()
 docker network connect nurselearn_media-scan $cid 2>&1 | Out-Null
 $pyOut = (docker start -a $cid 2>&1 | Out-String)
 $pyCode = [int](docker inspect -f "{{.State.ExitCode}}" $cid)
 docker rm $cid 2>&1 | Out-Null
-Psql "DROP DATABASE IF EXISTS nl_validation_e1 WITH (FORCE)" "postgres" | Out-Null
+Stop-NlIsolatedPostgres $iso
 $lines = @($pyOut -split "`n" | Where-Object { $_ -match '^\S+::test_.+? (PASSED|FAILED|SKIPPED|ERROR|XFAIL|XPASS)(\s+\[|\s*$)' } | ForEach-Object { $_.Trim() })
 foreach ($l in ($pyOut -split "`n" | Where-Object { $_ -match '^=+ .*(passed|failed|error).* =+$' })) { Log "    $($l.Trim())" }
 foreach ($l in ($lines | Where-Object { $_ -notmatch 'PASSED' })) { Log "    $l" }

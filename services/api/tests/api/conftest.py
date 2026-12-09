@@ -14,12 +14,25 @@ import pytest
 if not os.environ.get("DATABASE_URL"):
     pytest.skip("DATABASE_URL absent : tests d'API non exécutés", allow_module_level=True)
 
+import sys  # noqa: E402
+from pathlib import Path  # noqa: E402
+
 from fastapi.testclient import TestClient  # noqa: E402
 from sqlalchemy import create_engine, text  # noqa: E402
 from sqlalchemy.engine import Engine  # noqa: E402
 
 from app.core.config import Settings  # noqa: E402
 from app.main import create_app  # noqa: E402
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "testing"))
+from nl_test_isolation import refuse_unless_isolated  # noqa: E402
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _ev3_isolation_proven() -> None:
+    # EV-3 : connexion d'administration et instructions de rôle (test_media_scan) → cluster de test jetable prouvé,
+    # vérifié avant la première fixture de base de données ; refus (code 3) sinon.
+    refuse_unless_isolated(include_pg_defaults=False)
 
 
 @pytest.fixture(scope="session")

@@ -10,12 +10,33 @@ from __future__ import annotations
 
 import os
 import subprocess
+import sys
 import uuid
 from pathlib import Path
 
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT.parent / "testing"))
+from nl_test_isolation import refuse_unless_isolated  # noqa: E402
+
+GUARD_STATE: dict[str, str] = {}
+
+
+def pytest_sessionstart(session: pytest.Session) -> None:
+    # EV-3 : refus AVANT toute instruction (migrations, rôles) si la destination n'est pas un cluster de test
+    # jetable prouvé. Aucune dérogation par variable.
+    GUARD_STATE["resume"] = refuse_unless_isolated(include_pg_defaults=True)
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _ev3_isolation_proven() -> None:
+    # Seconde barrière : si la garde de début de session n'a pas été exécutée (conftest non initial), elle l'est ici,
+    # avant la première fixture de base de données.
+    if "resume" not in GUARD_STATE:
+        GUARD_STATE["resume"] = refuse_unless_isolated(include_pg_defaults=True)
+
+
 SCHEMA = ROOT / "schema"
 SEEDS = ROOT / "seeds"
 
@@ -80,6 +101,7 @@ MIGRATIONS = [
     "0010_media_editorial_permissions",
     "0011_media_attach_version_lock",
     "0012_enrollment_learning_journey",
+    "0013_assessment_versioning",
 ]
 
 

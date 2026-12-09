@@ -14,6 +14,7 @@
 # Ne supprime aucun volume ni aucune donnée. Journal : docs\validation-logs\phase2.2.3c-<date>.log
 # =============================================================================
 $ErrorActionPreference = "Continue"
+. "$PSScriptRoot\nl-isolated-postgres.ps1"   # EV-3 : cluster PostgreSQL de test jetable (suites privilégiées)
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $OutputEncoding = [System.Text.Encoding]::UTF8
 
@@ -43,7 +44,7 @@ function ReadEnv {
 Log "NurseLearn AI — validation étape 2.2.3-c — $(Get-Date -Format o)"
 $branch = git branch --show-current 2>$null
 Log "Git : $branch @ $(git rev-parse --short HEAD 2>$null)"
-Result "branche_phase_2_2_3c" ($branch -like "phase-2.2.3[c-z]*" -or $branch -like "security-*" -or $branch -match '^phase-2\.2\.[4-9]') $branch
+Result "branche_phase_2_2_3c" ($branch -like "phase-2.2.3[c-z]*" -or $branch -like "security-*" -or $branch -match '^phase-2\.(2\.[4-9]|3\.1-)') $branch
 $dirty = (git status --porcelain --untracked-files=no 2>$null | Where-Object { $_ -notmatch 'docs/validation-logs' }) -join " "
 Result "git_sans_modification_locale" ([string]::IsNullOrWhiteSpace($dirty)) $dirty
 $hist = (git diff --diff-filter=MD --name-only origin/main...HEAD -- database/schema 2>$null) -join " "
@@ -87,7 +88,7 @@ if (-not $reg) {
 $rev = Psql "SELECT version_num FROM alembic_version"
 Result "migration_0008_appliquee" ($rev -match '^(000[89]|00[1-9][0-9])_') $rev
 $verify = (docker compose exec -T postgres psql -U $PGU -d $PGDB -X -q -v ON_ERROR_STOP=1 -f /database/checks/verify_head.sql 2>&1 | Out-String)
-Result "schema_tete_verifie" ($verify -match "OK : 7[569] tables") (($verify -split "`n" | Select-String "OK|ERR") -join " ")
+Result "schema_tete_verifie" ($verify -match "OK : (7[569]|84) tables") (($verify -split "`n" | Select-String "OK|ERR") -join " ")
 
 # -----------------------------------------------------------------------------
 # 2. Profil « media » : freshclam, clamd, worker
@@ -157,22 +158,24 @@ Result "memoire_clamd_mesuree_sous_limite" ($mib -gt 100 -and $mib -lt 3072) ("c
 # -----------------------------------------------------------------------------
 # 3. Tests d'intégration et adversariaux (PostgreSQL, Redis, RustFS, ClamAV réels)
 # -----------------------------------------------------------------------------
-Psql "DROP DATABASE IF EXISTS nl_validation_scan WITH (FORCE)" "postgres" | Out-Null
-Psql "CREATE DATABASE nl_validation_scan" "postgres" | Out-Null
+# EV-3 : suites privilégiées (migrations, rôles de cluster) sur un PostgreSQL de TEST JETABLE, jamais sur celui
+# de la pile ; garde fail-closed testing/nl_test_isolation.py (marqueur, identifiant système, base applicative).
+$iso = Start-NlIsolatedPostgres -Root $root -AppPgUser $PGU -AppPgDb $PGDB -Network nurselearn_default
+Result "cluster_de_test_isole_pret" $iso.Ok "$($iso.Name) $($iso.Error)"
+Invoke-NlIsolatedPsql $iso "CREATE DATABASE nl_validation_scan" | Out-Null
+$isoEnv = Get-NlIsolatedEnv $iso "nl_validation_scan"
 Log ""; Log ">>> pytest : worker d'analyse (EICAR, pannes, reprise, concurrence), rôle de service, téléversement"
 $cid = (docker create -v "${root}:/repo" -w /repo --network nurselearn_default `
-    -e "DATABASE_URL=postgresql+asyncpg://${PGU}:${PGPW}@postgres:5432/nl_validation_scan" `
     -e "REDIS_URL=redis://:$($envVars['REDIS_PASSWORD'])@redis:6379/0" `
     -e NL_TEST_S3_ENDPOINT=http://s3:9000 -e NL_TEST_S3_KIND=rustfs -e "S3_ACCESS_KEY=$S3AK" -e "S3_SECRET_KEY=$($envVars['S3_SECRET_KEY'])" `
-    -e NL_TEST_CLAMD_HOST=clamd -e NL_TEST_CLAMD_PORT=3310 -e "NL_TEST_SCANNER_PASSWORD=$($envVars['MEDIA_SCANNER_DB_PASSWORD'])" `
-    -e "API_DB_PASSWORD=$($envVars['API_DB_PASSWORD'])" -e "NL_TEST_API_PASSWORD=$($envVars['API_DB_PASSWORD'])" -e "NL_TEST_ADMIN_DATABASE_URL=postgresql+psycopg://${PGU}:${PGPW}@postgres:5432/nl_validation_scan" `
-    -e NL_TEST_PGHOST=postgres -e NL_TEST_PGPORT=5432 -e NL_TEST_PGUSER=$PGU -e PGPASSWORD=$PGPW -e DEBIAN_FRONTEND=noninteractive -e PYTHONDONTWRITEBYTECODE=1 `
-    python:3.12-slim sh -c "apt-get update -qq >/dev/null && apt-get install -y -qq postgresql-client >/dev/null && cd services/api && pip install -q --disable-pip-version-check --root-user-action=ignore -e '.[dev]' && alembic upgrade head && python -m app.seed && cd /repo && python -m pytest -q -rs -p no:cacheprovider database/tests/test_media_scanner_role.py && DATABASE_URL=postgresql+asyncpg://nl_api:$($envVars['API_DB_PASSWORD'])@postgres:5432/nl_validation_scan python -m pytest -q -rs -p no:cacheprovider services/api/tests/api/test_media_scan.py services/api/tests/api/test_media_upload.py" 2>&1).Trim()
+    -e NL_TEST_CLAMD_HOST=clamd -e NL_TEST_CLAMD_PORT=3310 `
+    @isoEnv -e DEBIAN_FRONTEND=noninteractive -e PYTHONDONTWRITEBYTECODE=1 `
+    python:3.12-slim sh -c "apt-get update -qq >/dev/null && apt-get install -y -qq postgresql-client >/dev/null && cd services/api && pip install -q --disable-pip-version-check --root-user-action=ignore -e '.[dev]' && alembic upgrade head && python -m app.seed && cd /repo && python -m pytest -q -rs -p no:cacheprovider database/tests/test_media_scanner_role.py && DATABASE_URL=postgresql+asyncpg://nl_api:$($iso.ApiPassword)@$($iso.Host):5432/nl_validation_scan python -m pytest -q -rs -p no:cacheprovider services/api/tests/api/test_media_scan.py services/api/tests/api/test_media_upload.py" 2>&1).Trim()
 docker network connect nurselearn_media-scan $cid 2>&1 | Out-Null
 $pyOut = (docker start -a $cid 2>&1 | Out-String)
 $pyCode = [int](docker inspect -f "{{.State.ExitCode}}" $cid)
 docker rm $cid 2>&1 | Out-Null
-Psql "DROP DATABASE IF EXISTS nl_validation_scan WITH (FORCE)" "postgres" | Out-Null
+Stop-NlIsolatedPostgres $iso
 foreach ($l in ($pyOut -split "`n" | Where-Object { $_ -notmatch '^\{"ts"' } | Select-Object -Last 25)) { Log "    $l" }
 # Deux exécutions (base, puis API : leurs conftest sont distincts) ; chacune sans échec ni test ignoré.
 $lines = @($pyOut -split "`n" | Where-Object { $_ -match '^\s*=*\s*\d+ (passed|failed|errors?)\b' })

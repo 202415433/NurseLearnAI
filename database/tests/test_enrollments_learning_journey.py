@@ -644,7 +644,8 @@ def test_down_migration_refuses_to_destroy_learning_data(db, env, pub):
 
 
 def test_up_down_up_on_an_empty_base() -> None:
-    d = build_db(f"nl_0012_cycle_{os.getpid()}")
+    # Cycle propre à 0012 : base arrêtée à 0012 (depuis 0013, la tête dépend d'objets de 0012).
+    d = build_db(f"nl_0012_cycle_{os.getpid()}", upto="0012_enrollment_learning_journey")
     try:
         d.file(DOWN)
         assert d.sql("SELECT to_regclass('public.enrollment_status_events') IS NULL") == "t"

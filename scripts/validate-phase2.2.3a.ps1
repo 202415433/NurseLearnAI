@@ -39,7 +39,7 @@ Log "NurseLearn AI — validation étape 2.2.3-a — $(Get-Date -Format o)"
 $branch = git branch --show-current 2>$null
 Log "Git : $branch @ $(git rev-parse --short HEAD 2>$null)"
 # Accepte aussi les sous-étapes suivantes (phase-2.2.3b-…), qui enchaînent ce script en non-régression.
-Result "branche_phase_2_2_3" ($branch -like "phase-2.2.3*" -or $branch -like "security-*" -or $branch -match '^phase-2\.2\.[4-9]') $branch
+Result "branche_phase_2_2_3" ($branch -like "phase-2.2.3*" -or $branch -like "security-*" -or $branch -match '^phase-2\.(2\.[4-9]|3\.1-)') $branch
 $dirty = (git status --porcelain --untracked-files=no 2>$null | Where-Object { $_ -notmatch 'docs/validation-logs' }) -join " "
 Result "git_sans_modification_locale" ([string]::IsNullOrWhiteSpace($dirty)) $dirty
 $hist = (git diff --name-only origin/main -- database/schema/0001_core.sql database/schema/0002_pgvector.sql database/schema/0003_business_rules.sql database/schema/0004_identity.sql database/schema/0005_learning_engine.sql database/schema/0006_independent_program_versions.sql 2>$null) -join " "
@@ -79,7 +79,7 @@ Result "au_moins_75_tables" ([int]"0$total" -ge 75) "tables=$total"
 $tables = Psql "SELECT string_agg(table_name, ',' ORDER BY table_name) FROM information_schema.tables WHERE table_schema = 'public' AND table_name IN ('lesson_version_media','media_assets','media_scan_events','media_usage','learning_resources')"
 Result "quatre_tables_medias_et_learning_resources_conservee" ($tables -eq "learning_resources,lesson_version_media,media_assets,media_scan_events,media_usage") $tables
 $verify = (docker compose exec -T postgres psql -U $PGU -d $PGDB -X -q -v ON_ERROR_STOP=1 -f /database/checks/verify_head.sql 2>&1 | ForEach-Object { "$_" }) -join " "
-Result "schema_tete_verifie" ($verify -match "OK : 7[569] tables") $verify
+Result "schema_tete_verifie" ($verify -match "OK : (7[569]|84) tables") $verify
 $scan = Psql "SELECT count(*) FROM role_permissions rp JOIN roles r ON r.id = rp.role_id WHERE rp.permission_code = 'media:scan' AND r.code <> 'media_scanner'"
 Result "aucun_role_ne_detient_media_scan" ($scan -eq "0") "rôles hors media_scanner=$scan"
 # Depuis 2.2.3-c, un média peut être sain : jamais sans verdict « clean » traçable (même tentative, mêmes octets).

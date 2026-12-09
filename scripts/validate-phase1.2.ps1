@@ -11,6 +11,7 @@
 # - journal : docs\validation-logs\phase1.2-<date>.log (secrets masqués).
 # =============================================================================
 $ErrorActionPreference = "Continue"
+. "$PSScriptRoot\nl-isolated-postgres.ps1"   # EV-3 : cluster PostgreSQL de test jetable (suites privilégiées)
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $OutputEncoding = [System.Text.Encoding]::UTF8
 
@@ -208,8 +209,12 @@ Result "migrations_a_jour" ("$rev" -match '^(000[3-9]|00[1-9][0-9])_') "$rev"
 # -----------------------------------------------------------------------------
 # 6. Tests automatisés
 # -----------------------------------------------------------------------------
-Psql "postgres" "DROP DATABASE IF EXISTS nl_validation_api WITH (FORCE)" | Out-Null
-Psql "postgres" "CREATE DATABASE nl_validation_api" | Out-Null
+# EV-3 : suites privilégiées (migrations, rôles de cluster) sur un PostgreSQL de TEST JETABLE, jamais sur celui
+# de la pile ; garde fail-closed testing/nl_test_isolation.py (marqueur, identifiant système, base applicative).
+$iso = Start-NlIsolatedPostgres -Root $root -AppPgUser $PGU -AppPgDb $PGDB -Network $net
+Result "cluster_de_test_isole_pret" $iso.Ok "$($iso.Name) $($iso.Error)"
+Invoke-NlIsolatedPsql $iso "CREATE DATABASE nl_validation_api" | Out-Null
+$isoEnv = Get-NlIsolatedEnv $iso "nl_validation_api"
 # Médias (2.2.3-b) : les tests de téléversement utilisent le RustFS réel de la pile (compartiments de test dédiés).
 $S3AK = if ($envVars['S3_ACCESS_KEY']) { $envVars['S3_ACCESS_KEY'] } else { "nurselearn" }
 # D14 : l'application testée se connecte en nl_api (mot de passe de .env, inchangé) ; les migrations,
@@ -217,16 +222,13 @@ $S3AK = if ($envVars['S3_ACCESS_KEY']) { $envVars['S3_ACCESS_KEY'] } else { "nur
 $APIPW = $envVars['API_DB_PASSWORD']
 $r = Run "pytest : base, migrations, API, unitaires (bases jetables)" {
     docker run --rm --network $net -v "${root}:/repo" -w /repo `
-        -e "DATABASE_URL=postgresql+asyncpg://${PGU}:${PGPW}@postgres:5432/nl_validation_api" `
         -e "REDIS_URL=redis://:$($envVars['REDIS_PASSWORD'])@redis:6379/0" `
         -e NL_TEST_S3_ENDPOINT=http://s3:9000 -e NL_TEST_S3_KIND=rustfs -e "S3_ACCESS_KEY=$S3AK" -e "S3_SECRET_KEY=$($envVars['S3_SECRET_KEY'])" `
-        -e "NL_TEST_SCANNER_PASSWORD=$($envVars['MEDIA_SCANNER_DB_PASSWORD'])" `
-        -e "API_DB_PASSWORD=$APIPW" -e "NL_TEST_API_PASSWORD=$APIPW" -e "NL_TEST_ADMIN_DATABASE_URL=postgresql+psycopg://${PGU}:${PGPW}@postgres:5432/nl_validation_api" `
-        -e DEBIAN_FRONTEND=noninteractive -e MAILPIT_URL=http://mailpit:8025 -e SMTP_HOST=mailpit -e SMTP_PORT=1025 -e NL_TEST_PGHOST=postgres -e NL_TEST_PGPORT=5432 -e NL_TEST_PGUSER=$PGU -e PGPASSWORD=$PGPW -e PYTHONDONTWRITEBYTECODE=1 `
-        python:3.12-slim sh -c "apt-get update -qq >/dev/null && apt-get install -y -qq postgresql-client >/dev/null && cd services/api && pip install -q --disable-pip-version-check --root-user-action=ignore -e '.[dev]' && alembic upgrade head && python -m app.seed && cd /repo && DATABASE_URL=postgresql+asyncpg://nl_api:${APIPW}@postgres:5432/nl_validation_api python -m pytest -q -rs -p no:cacheprovider database/tests services/api/tests"
+        -e DEBIAN_FRONTEND=noninteractive -e MAILPIT_URL=http://mailpit:8025 -e SMTP_HOST=mailpit -e SMTP_PORT=1025 @isoEnv -e PYTHONDONTWRITEBYTECODE=1 `
+        python:3.12-slim sh -c "apt-get update -qq >/dev/null && apt-get install -y -qq postgresql-client >/dev/null && cd services/api && pip install -q --disable-pip-version-check --root-user-action=ignore -e '.[dev]' && alembic upgrade head && python -m app.seed && cd /repo && DATABASE_URL=postgresql+asyncpg://nl_api:$($iso.ApiPassword)@$($iso.Host):5432/nl_validation_api python -m pytest -q -rs -p no:cacheprovider database/tests services/api/tests"
 }
 Result "pytest_complet" ($r.Code -eq 0) (($r.Out -split "`n" | Select-String "passed|failed|error") -join " ")
-Psql "postgres" "DROP DATABASE IF EXISTS nl_validation_api WITH (FORCE)" | Out-Null
+Stop-NlIsolatedPostgres $iso
 
 $r = Run "Web : typecheck + tests de composants (Vitest) + parcours Playwright + axe" {
     docker run --rm --network $net -v "${root}:/repo" -v /repo/apps/web/node_modules -w /repo/apps/web -e E2E_BASE_URL=http://web:3000 -e CI=1 -e MAILPIT_URL=http://mailpit:8025 `

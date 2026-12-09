@@ -29,7 +29,10 @@
 # Limite (E3-3, conservé) : la pause du worker ne rend pas la sauvegarde globalement cohérente si l'API ou
 # d'autres services écrivent dans PostgreSQL ou RustFS pendant ce temps.
 # =============================================================================
-param([switch]$SimulateFailure)
+# 2.3.1 : -ChecksDir désigne le dossier de database\checks utilisé pour vérifier la base RESTAURÉE (verify_head).
+# Par défaut celui de la copie de travail. La sauvegarde prise JUSTE AVANT 0013 (base encore en 0012) est vérifiée
+# avec le verify_head.sql de main (79 tables) : jamais un seuil abaissé, seulement la tête réellement sauvegardée.
+param([switch]$SimulateFailure, [string]$ChecksDir = "")
 $ErrorActionPreference = "Continue"
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $root = (Get-Location).Path
@@ -38,6 +41,7 @@ $stamp = Get-Date -Format "yyyyMMdd-HHmmss"
 $logDir = Join-Path $root "docs\validation-logs"
 New-Item -ItemType Directory -Force $logDir, (Join-Path $root "backups") | Out-Null
 $out = Join-Path $logDir "backup-restore-$stamp.json"
+$checksMount = if ($ChecksDir) { (Resolve-Path -LiteralPath $ChecksDir).Path } else { "$root\database\checks" }
 function ReadEnv { $v = @{}; Get-Content "$root\.env" | Where-Object { $_ -match '^\s*[A-Z0-9_]+=' } | ForEach-Object { $k, $x = $_ -split '=', 2; $v[$k.Trim()] = $x.Trim() }; return $v }
 function Hex([int]$n) { $b = New-Object byte[] $n; [System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); -join ($b | ForEach-Object { $_.ToString("x2") }) }
 function LastJson([string]$raw) { try { ($raw -split "`n" | Where-Object { $_ -match '^\s*\{' } | Select-Object -Last 1) | ConvertFrom-Json } catch { $null } }
@@ -188,7 +192,7 @@ Start-Sleep 2
 $mounts = ((docker inspect -f "{{range .Mounts}}{{.Type}} {{end}}" $pg $s3 2>$null) -join " ").Trim()
 $result.restauration_sans_volume = -not ($mounts -match "volume")
 $result.reseau_isole = ((docker network inspect -f "{{.Internal}}" $net 2>$null) -eq "true")
-$rs = (docker run --rm --network $net --tmpfs /work:size=1g,mode=1777 -v "${root}\backups:/backup:ro" -v "${root}\database\checks:/checks:ro" `
+$rs = (docker run --rm --network $net --tmpfs /work:size=1g,mode=1777 -v "${root}\backups:/backup:ro" -v "${checksMount}:/checks:ro" `
     -e BACKUP_ENCRYPTION_KEY=$key -e DST_HOST=$pg -e DST_USER=nl_restore -e DST_PASSWORD=$rpw -e DST_DB=postgres `
     -e "RESTORE_S3_ENDPOINT=http://${s3}:9000" -e RESTORE_S3_KEY=nl-restore -e RESTORE_S3_SECRET=$rsk `
     nurselearn-backup-tools restore --manifest $manifest 2>&1 | Out-String)
