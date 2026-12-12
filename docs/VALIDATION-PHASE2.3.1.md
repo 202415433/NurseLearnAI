@@ -1,7 +1,11 @@
 # Validation — Phase 2.3.1 (modèle d'évaluation versionné, migration 0013)
 
-> **Branche locale `phase-2.3.1-assessment-model`, non poussée.** Aucune PR, aucune fusion. La phase 2.3.1 n'est
-> **pas** intégrée dans `main`. **Validation Windows officielle réussie le 2026-12-03** (§ 6) : 46 / 46 contrôles
+> **Statut au 2026-12-11 : intégrée dans `main`** par la PR #28 (fusion `3b624d0` du 2026-12-09, source `fbe3dc6`,
+> CI de la branche, de la PR et de `main` à 8 / 8). Exception `minimatch` **clôturée** le 2026-12-11 par la PR #29
+> (§ 6 septies).
+>
+> Historique : la branche `phase-2.3.1-assessment-model` était locale et non poussée lors des validations
+> ci-dessous. **Validation Windows officielle réussie le 2026-12-03** (§ 6) : 46 / 46 contrôles
 > 2.3.1, 0 échec dans toute la chaîne de non-régression (sur `649dd70`). **Corrections du 2026-12-06 : nouvelle
 > validation Windows complète réussie le 2026-12-07** sur `c52262c` (§ 6 quinquies) : 60 / 60 contrôles 2.3.1,
 > 587 contrôles dans toute la chaîne, 0 échec.
@@ -271,6 +275,35 @@ dépendances) ; **pip-audit : 0 vulnérabilité connue**. Les contrôles de la C
 | Expiration | à l'intégration de 2.3.1, **avant le démarrage de 2.2.6-b** |
 | Conditions | aucune modification de `package.json` / `package-lock.json` dans cette branche ; vulnérabilité non masquée ; seuil CI inchangé ; toute nouvelle vulnérabilité exige une nouvelle décision |
 
+**Clôture de l'exception (2026-12-11).** L'exception ci-dessus est conservée telle qu'acceptée, pour l'historique ;
+elle est **clôturée** :
+
+| Élément | Preuve |
+|---|---|
+| Correctif | PR [#29](https://github.com/202415433/NurseLearnAI/pull/29), branche `security-npm-minimatch`, commit `c168ec2` : `minimatch` **11.0.9 → 11.0.10** (première version corrigée) dans `apps/web/package-lock.json` seul (3 lignes : version, URL du registre officiel, intégrité) ; `package.json` inchangé ; aucun override ; `minimatch` 3.1.5 (non concernée) inchangée |
+| Fusion | 2026-12-12 01:38:11 UTC (2026-12-11 20 h 38, heure de Toronto), commit de fusion `0f92748` |
+| Audits sur `main` (`0f92748`, `npm ci` reproductible) | **npm audit : 0** vulnérabilité, toutes sévérités ; **npm audit --omit=dev : 0** ; **pip-audit : 0** vulnérabilité connue |
+| CI | PR #29 : [exécution 48910256090](https://github.com/202415433/NurseLearnAI/actions/runs/48910256090), 8 / 8 ; `main` après fusion : [exécution 48914103175](https://github.com/202415433/NurseLearnAI/actions/runs/48914103175), 8 / 8 |
+| Non-régression | ESLint : 119 fichiers analysés, 0 message, ensemble de fichiers identique avec 11.0.9 et 11.0.10 ; Vitest 96 / 96 ; TypeScript, Prettier, build Next.js ; design system 58 / 58 ; Playwright de la CI : 15 (web), 24 (médias), 22 (apprenant), 29 (éditorial) |
+
+La version vulnérable (11.0.9) figurait dans le fichier de verrouillage de `main` avant la publication de l'avis
+(2026-12-04) et y est restée jusqu'à la fusion de la PR #29 (2026-12-11), sans exposition en production (dépendance
+de développement).
+
+### 6 nonies. Dette technique des dépendances (dépréciations — ce ne sont pas des vulnérabilités)
+
+Avertissements de `npm ci` relevés le 2026-12-11 ; **aucun avis de sécurité** ne les concerne (npm audit : 0). Rien
+n'est corrigé à ce stade.
+
+| Élément | Origine vérifiée (`npm explain`) | Version | Dernière version | Risque de compatibilité |
+|---|---|---|---|---|
+| `eslint` — version 9.39.5 hors support (« no longer supported ») | dépendance **directe** de développement (`^9.39.0`) | 9.39.5 | 10.17.0 | ESLint 10 : version majeure ; configuration plate déjà en place ; compatibilité à vérifier pour `eslint-config-next` 15.5.29 (qui accepte `eslint >=9`) et ses greffons (react, import, jsx-a11y) |
+| `eslint-config-next` | dépendance directe de développement (`^15.5.29`) | 15.5.29 | 16.5.1 | suit les versions majeures de Next.js (15 dans le projet) : à traiter avec une montée de Next.js |
+| `whatwg-encoding` 3.1.1 — dépréciée (« Use @exodus/bytes instead ») | dépendance **transitive** de développement : `jsdom` 26.1.0 (directement et par `html-encoding-sniffer` 4.0.0), environnement de test de Vitest | 3.1.1 | — | disparaît avec `jsdom` 31.2.0 (qui dépend de `@exodus/bytes`) : montée majeure de `jsdom` 26 → 31 à valider sur les tests Vitest |
+
+Intervention proposée, **non autorisée à ce jour** : maintenance dédiée de l'outillage (ESLint 10 et greffons,
+`jsdom` 31), avec Vitest, ESLint, TypeScript, build et CI 8 / 8 ; Next.js 16 dans une étape séparée.
+
 ### 6 octies. Tests ignorés localement
 
 Comptés séparément : **465 réussis localement**, **113 ignorés localement** (RustFS, ClamAV, Mailpit absents ;
@@ -300,7 +333,8 @@ Aucun risque n'est fermé par 2.3.1.
 | **Nouveau — EV-1** : `nl_enforce_ownership()` réattribuera à `nl_owner` toute fonction de `nl_assessment_owner` | à traiter en 2.3.2 avant la première fonction sensible |
 | **Nouveau — EV-2** : écritures de tentatives réservées aux sessions privilégiées tant que F1–F5 n'existent pas | sans effet en 2.3.1 (aucune voie applicative) ; à lever en 2.3.2 |
 | **Nouveau — EV-3** : isolation insuffisante des tests modifiant les rôles PostgreSQL (incident du worker, 2 et 3 déc.) | **résolu sur l'ensemble du périmètre inventorié et testé** : les 9 scripts de l'inventaire (AUDIT § 9.3) validés sous Windows dans un cluster jetable (8 dans la chaîne sur `c52262c`, § 6 quinquies ; 1.1 sur `c6534bc`, § 6 sexies). Hors preuve Windows : `test-db.ps1` (outil de développement, non exécuté sous Windows) ; jobs CI `database` et `api` (redirigés, exécutés au premier push). Une modification future de l'infrastructure de test n'est **pas** sûre par construction : garde, preuve négative et comparaison des comptes restent obligatoires dans les validations futures |
-| **Exception temporaire — `minimatch` GHSA-3924-r96c-gp9w** (faible, développement seulement, présente sur `main`) | acceptée le 2026-12-07 (§ 6 septies) ; expire à l'intégration de 2.3.1, avant 2.2.6-b ; correction : `security-npm-minimatch` |
+| **Exception temporaire — `minimatch` GHSA-3924-r96c-gp9w** (faible, développement seulement, présente sur `main`) | acceptée le 2026-12-07 (§ 6 septies) ; **clôturée le 2026-12-11** par la PR #29 (`minimatch` 11.0.10 ; npm audit, npm audit --omit=dev et pip-audit à 0 sur `main` `0f92748`) |
+| Dette technique : `eslint` 9.39.5 hors support, `whatwg-encoding` 3.1.1 dépréciée (§ 6 nonies) | dépréciations, **pas des vulnérabilités** ; maintenance dédiée proposée, non autorisée |
 
 ## 8. Conditions avant production
 
