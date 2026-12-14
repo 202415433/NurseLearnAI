@@ -69,10 +69,13 @@ export function DecisionHistory({
   decisions,
   t,
   format,
+  meId,
 }: {
   decisions: Decision[];
   t: EditionDictionary;
   format: (iso: string) => string;
+  /** Compte courant : l'acteur réel de chaque décision est affiché (« vous » ou référence courte). */
+  meId?: string;
 }) {
   if (decisions.length === 0) return <p className="text-fg-muted">{t.version.noHistory}</p>;
   return (
@@ -93,6 +96,9 @@ export function DecisionHistory({
               {t.version.histCols.decision}
             </th>
             <th scope="col" className="py-2 pr-3">
+              {t.version.histCols.actor}
+            </th>
+            <th scope="col" className="py-2 pr-3">
               {t.version.histCols.transition}
             </th>
             <th scope="col" className="py-2">
@@ -107,6 +113,9 @@ export function DecisionHistory({
                 <time dateTime={d.decided_at}>{format(d.decided_at)}</time>
               </td>
               <td className="py-2 pr-3">{d.decision}</td>
+              <td className="py-2 pr-3 whitespace-nowrap" data-testid="decision-actor">
+                {meId && d.actor_id === meId ? t.moduleVersions.you : t.moduleVersions.other(d.actor_id.slice(0, 8))}
+              </td>
               <td className="py-2 pr-3">
                 {t.statuses[d.from_status] ?? d.from_status} → {t.statuses[d.to_status] ?? d.to_status}
               </td>

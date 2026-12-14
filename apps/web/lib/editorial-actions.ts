@@ -9,7 +9,8 @@ import { redirect } from "next/navigation";
 
 import { BASE_URL, visitorAddress } from "./api";
 import { assertSameOrigin, sessionToken } from "./auth";
-import { isReviewKind, isUuid, SOURCE_KINDS, type SourceKind } from "./editorial";
+import { editorial, isReviewKind, isUuid, SOURCE_KINDS, type SourceKind } from "./editorial";
+import { dropProposal, keepProposal, type ProposalLine } from "./editorial-pending";
 import { isLocale, type Locale } from "./i18n";
 
 const KNOWN = new Set([
@@ -43,6 +44,18 @@ const KNOWN = new Set([
   "reason_required",
   "invalid",
   "too_many",
+  // 2.2.6-b
+  "missing_base_locale",
+  "reviewer_not_independent",
+  "history",
+  "born_draft",
+  "version_sequence",
+  "forged_review",
+  "tampered",
+  "missing_author",
+  "no_change",
+  "state_changed",
+  "confirm_required",
 ]);
 
 type Sent = { ok: boolean; status: number; data: { code?: string; type?: string; id?: string } };
@@ -285,5 +298,92 @@ export async function publishReleaseAction(form: FormData): Promise<void> {
   if (!isUuid(id)) back(locale, returnTo, "erreur", "not_found");
   const r = await send(`${E}/releases/${id}/publish`, { token, locale });
   if (r.ok) back(locale, returnTo, "etat", "published");
+  back(locale, returnTo, "erreur", codeOf(r));
+}
+
+// ------------------------------------------------------------------------ versions de module (2.2.6-b)
+// Aucune action de ce fichier n'appelle `DELETE` sur une version pédagogique (D-B2) : abandon motivé seulement.
+
+/** Nouveau brouillon : vide (`lessons: []`) ou recopie d'une version du MÊME module (l'API le revérifie, 404 sinon).
+ * La recopie ne modifie jamais l'original et ne recopie aucun rattachement de quiz. */
+export async function createModuleVersionAction(form: FormData): Promise<void> {
+  const { locale, token, returnTo } = await prepare(form);
+  const moduleId = field(form, "module", 36);
+  const from = field(form, "from", 36);
+  if (!isUuid(moduleId)) back(locale, returnTo, "erreur", "not_found");
+  if (from !== "" && !isUuid(from)) back(locale, returnTo, "erreur", "invalid");
+  const summary = field(form, "change_summary", 4000).trim() || null;
+  const body = from ? { from_version_id: from, change_summary: summary } : { lessons: [], change_summary: summary };
+  const r = await send(`${E}/modules/${moduleId}/versions`, { token, locale, body });
+  if (r.ok && isUuid(r.data.id)) redirect(`/${locale}/edition/modules/${moduleId}/versions/${r.data.id}?etat=created`);
+  back(locale, returnTo, "erreur", codeOf(r));
+}
+
+/** Lignes de composition (indexées) ; une ligne non retenue est ignorée, une ligne retenue invalide est refusée. */
+function readLessons(form: FormData): ProposalLine[] | "invalid" {
+  const lines: ProposalLine[] = [];
+  for (let i = 0; i < 100; i += 1) {
+    const lesson = field(form, `lesson_${i}`, 36);
+    if (!lesson) continue;
+    if (field(form, `inc_${i}`, 5) !== "on") continue;
+    const fr = field(form, `fr_${i}`, 36);
+    const en = field(form, `en_${i}`, 36);
+    const pos = field(form, `pos_${i}`, 4);
+    if (!isUuid(lesson) || !isUuid(fr) || (en !== "" && !isUuid(en)) || !POS.test(pos) || Number(pos) > 1000) {
+      return "invalid";
+    }
+    lines.push({
+      lesson_id: lesson,
+      fr,
+      en: en || null,
+      position: Number(pos),
+      required: field(form, `req_${i}`, 5) === "on",
+    });
+  }
+  return lines;
+}
+
+/** Enregistrement d'un brouillon (If-Match). En cas de conflit (412), rien n'est écrit : la proposition est
+ * conservée 10 minutes pour être COMPARÉE à la version actuelle, jamais fusionnée automatiquement. */
+export async function saveModuleVersionAction(form: FormData): Promise<void> {
+  const { locale, token, returnTo } = await prepare(form);
+  const id = field(form, "id", 36);
+  const etag = field(form, "etag", 200);
+  if (!isUuid(id)) back(locale, returnTo, "erreur", "not_found");
+  if (!etag) back(locale, returnTo, "erreur", "stale");
+  const lines = readLessons(form);
+  if (lines === "invalid") back(locale, returnTo, "erreur", "invalid");
+  if (lines.length === 0) back(locale, returnTo, "erreur", "empty_module_version");
+  if (new Set(lines.map((l) => l.position)).size !== lines.length) back(locale, returnTo, "erreur", "invalid");
+  // Chaque version choisie doit appartenir à SA leçon et à la bonne langue (l'API et la base le revérifient).
+  const details = await Promise.all(lines.map((l) => editorial.lesson(l.lesson_id, locale)));
+  for (const [i, l] of lines.entries()) {
+    const d = details[i];
+    if (!d.ok) back(locale, returnTo, "erreur", "not_found");
+    const fr = d.data.versions.find((v) => v.id === l.fr);
+    const en = l.en ? d.data.versions.find((v) => v.id === l.en) : null;
+    if (!fr || fr.locale !== "fr") back(locale, returnTo, "erreur", "missing_base_locale");
+    if (l.en && (!en || en.locale !== "en")) back(locale, returnTo, "erreur", "incoherent_reference");
+  }
+  const summary = field(form, "change_summary", 4000).trim() || null;
+  const lessons = lines.map((l) => ({
+    lesson_id: l.lesson_id,
+    position: l.position,
+    required: l.required,
+    versions: l.en ? { fr: l.fr, en: l.en } : { fr: l.fr },
+  }));
+  const r = await send(`${E}/module-versions/${id}`, {
+    method: "PATCH",
+    token,
+    locale,
+    ifMatch: etag,
+    body: { lessons, change_summary: summary },
+  });
+  if (r.ok) {
+    await dropProposal();
+    back(locale, returnTo, "etat", "saved");
+  }
+  if (r.status === 412 || codeOf(r) === "reauth")
+    await keepProposal({ version_id: id, lessons: lines, summary: summary ?? "" });
   back(locale, returnTo, "erreur", codeOf(r));
 }
