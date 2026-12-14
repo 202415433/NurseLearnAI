@@ -133,6 +133,16 @@ function back(locale: Locale, path: string, param: "etat" | "erreur", code: stri
   redirect(`${base}?${param}=${encodeURIComponent(code)}`);
 }
 
+/** Relecture impossible avant une mutation : session expirée → connexion puis retour ; sinon code explicite
+ * (une limitation de débit ou une panne n'est jamais présentée comme une absence). */
+function loadFailed(locale: Locale, returnTo: string, status: number): never {
+  const safe = returnTo.startsWith(`/${locale}/edition/`) && !returnTo.includes("//") ? returnTo.split("?")[0] : "";
+  if (status === 401) redirect(`/${locale}/connexion?suite=${encodeURIComponent(safe || `/${locale}/edition`)}`);
+  if (status === 429) back(locale, returnTo, "erreur", "too_many");
+  if (status === 404 || status === 403 || status === 422) back(locale, returnTo, "erreur", "not_found");
+  back(locale, returnTo, "erreur", "generic");
+}
+
 async function prepare(form: FormData): Promise<{ locale: Locale; token: string | null; returnTo: string }> {
   await assertSameOrigin();
   return { locale: localeOf(form), token: await sessionToken(), returnTo: field(form, "retour", 300) };
@@ -366,7 +376,7 @@ export async function saveModuleVersionAction(form: FormData): Promise<void> {
   const details = await Promise.all(lines.map((l) => editorial.lesson(l.lesson_id, locale)));
   for (const [i, l] of lines.entries()) {
     const d = details[i];
-    if (!d.ok) back(locale, returnTo, "erreur", "not_found");
+    if (!d.ok) loadFailed(locale, returnTo, d.status);
     const fr = d.data.versions.find((v) => v.id === l.fr);
     const en = l.en ? d.data.versions.find((v) => v.id === l.en) : null;
     if (!fr || fr.locale !== "fr") back(locale, returnTo, "erreur", "missing_base_locale");
@@ -395,14 +405,14 @@ export async function saveModuleVersionAction(form: FormData): Promise<void> {
   back(locale, returnTo, "erreur", codeOf(r));
 }
 
-async function currentStatus(kind: ReviewKind, id: string, locale: Locale): Promise<string | null> {
+async function currentStatus(kind: ReviewKind, id: string, locale: Locale): Promise<{ status: string } | number> {
   const got =
     kind === "lesson-versions"
       ? await editorial.lessonVersion(id, locale)
       : kind === "module-versions"
         ? await editorial.moduleVersion(id, locale)
         : await editorial.release(id, locale);
-  return got.ok ? got.data.status : null;
+  return got.ok ? { status: got.data.status } : got.status;
 }
 
 /** Archivage ou abandon motivé (versions de leçon, versions de module, éditions). Avant toute mutation, l'état
@@ -429,8 +439,11 @@ export async function lifecycleAction(form: FormData): Promise<void> {
     back(locale, returnTo, "erreur", "confirm_required");
   }
   const now = await currentStatus(kind, id, locale);
-  if (now === null) back(locale, returnTo, "erreur", "not_found");
-  if (now !== expected) {
+  if (typeof now === "number") {
+    await keep();
+    loadFailed(locale, returnTo, now);
+  }
+  if (now.status !== expected) {
     await keep();
     back(locale, returnTo, "erreur", "state_changed");
   }
@@ -447,6 +460,5 @@ export async function lifecycleAction(form: FormData): Promise<void> {
 export async function cancelPendingAction(form: FormData): Promise<void> {
   const { locale, returnTo } = await prepare(form);
   await dropReason();
-  const safe = returnTo.startsWith(`/${locale}/edition/`) && !returnTo.includes("//") && !returnTo.includes("\\");
-  redirect(safe ? returnTo.split("?")[0] : `/${locale}/edition`);
+  back(locale, returnTo, "etat", "cancelled");
 }

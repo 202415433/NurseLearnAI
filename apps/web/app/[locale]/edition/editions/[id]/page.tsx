@@ -386,6 +386,7 @@ export default async function ReleaseComposition({
         locale={locale}
         path={path}
         t={t}
+        resetKey={`${status ?? ""}:${error ?? ""}`}
         reauthShown={sensitive && !me.sensitive_fresh}
       />
     </div>

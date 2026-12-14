@@ -217,7 +217,7 @@ export default async function ModuleVersionPage({
                           <li key={lv}>
                             <Link
                               href={`/${locale}/edition/relecture/lesson-versions/${lv}`}
-                              className="text-primary underline-offset-4 hover:underline"
+                              className="text-primary underline underline-offset-4"
                             >
                               {loc.toUpperCase()} v{info?.version_no ?? "?"}
                             </Link>{" "}
@@ -260,6 +260,7 @@ export default async function ModuleVersionPage({
         locale={locale}
         path={path}
         t={t}
+        resetKey={`${status ?? ""}:${error ?? ""}`}
         reauthShown={editable && !me.sensitive_fresh}
       />
 

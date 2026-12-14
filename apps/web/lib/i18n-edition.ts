@@ -350,6 +350,7 @@ const fr = {
     confirmed: "Mot de passe confirmé : vous pouvez poursuivre.",
     archived: "Élément archivé. Son historique est conservé.",
     abandoned: "Brouillon abandonné. Son historique est conservé.",
+    cancelled: "Action annulée : rien n'a été modifié.",
   } as Record<string, string>,
   errors: {
     generic: "L'action n'a pas abouti. Réessayez ou rechargez la page.",
@@ -743,6 +744,7 @@ const en: EditionDictionary = {
     confirmed: "Password confirmed: you can continue.",
     archived: "Item archived. Its history is kept.",
     abandoned: "Draft abandoned. Its history is kept.",
+    cancelled: "Action cancelled: nothing was changed.",
   },
   errors: {
     generic: "The action did not complete. Try again or reload the page.",

@@ -26,6 +26,7 @@ export async function LifecycleActions({
   path,
   t,
   reauthShown = false,
+  resetKey = "",
 }: {
   kind: ReviewKind;
   id: string;
@@ -36,6 +37,8 @@ export async function LifecycleActions({
   t: EditionDictionary;
   /** La page affiche déjà la carte de réauthentification : ne pas la dupliquer. */
   reauthShown?: boolean;
+  /** Change après chaque retour d'action (état ou erreur) : le panneau est refermé, sauf motif conservé. */
+  resetKey?: string;
 }) {
   const options = lifecycleOptions(me, status);
   const verbs = (["abandon", "archive"] as LifecycleVerb[]).filter((v) => options[v]);
@@ -60,7 +63,7 @@ export async function LifecycleActions({
         const fid = `${verb}-${id}`;
         return (
           <details
-            key={verb}
+            key={`${verb}-${resetKey}`}
             open={Boolean(kept)}
             className="rounded-md border border-border p-4"
             data-testid={`lifecycle-${verb}`}

@@ -363,6 +363,7 @@ export default async function ReviewVersion({
         locale={locale}
         path={path}
         t={t}
+        resetKey={`${status ?? ""}:${error ?? ""}`}
         reauthShown={needsReauth}
       />
 
