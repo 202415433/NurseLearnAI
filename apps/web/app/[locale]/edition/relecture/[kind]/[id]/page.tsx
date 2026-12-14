@@ -16,6 +16,7 @@ import {
   VerificationBadge,
   dateFormatter,
 } from "@/components/edition/EditorialUi";
+import { LifecycleActions } from "@/components/edition/LifecycleActions";
 import { LessonBlocks } from "@/components/learning/LessonBlocks";
 import { ReauthCard } from "@/components/media/ReauthCard";
 import { StateBadge } from "@/components/media/StateBadge";
@@ -349,10 +350,21 @@ export default async function ReviewVersion({
         <h2 id="historique-titre" className="text-xl font-semibold">
           {t.version.history}
         </h2>
-        <DecisionHistory decisions={history.ok ? history.data : []} t={t} format={fmt} />
+        <DecisionHistory decisions={history.ok ? history.data : []} t={t} format={fmt} meId={me.id} />
       </section>
 
       {needsReauth ? <ReauthCard locale={locale} returnTo={path} t={tm} /> : null}
+
+      <LifecycleActions
+        kind={kind}
+        id={id}
+        status={v.status}
+        me={me}
+        locale={locale}
+        path={path}
+        t={t}
+        reauthShown={needsReauth}
+      />
 
       {v.status === "medical_review" ? (
         canDecide ? (

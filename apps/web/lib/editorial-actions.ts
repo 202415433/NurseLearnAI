@@ -9,8 +9,15 @@ import { redirect } from "next/navigation";
 
 import { BASE_URL, visitorAddress } from "./api";
 import { assertSameOrigin, sessionToken } from "./auth";
-import { editorial, isReviewKind, isUuid, SOURCE_KINDS, type SourceKind } from "./editorial";
-import { dropProposal, keepProposal, type ProposalLine } from "./editorial-pending";
+import { editorial, isReviewKind, isUuid, SOURCE_KINDS, type ReviewKind, type SourceKind } from "./editorial";
+import {
+  dropProposal,
+  dropReason,
+  keepProposal,
+  keepReason,
+  type LifecycleVerb,
+  type ProposalLine,
+} from "./editorial-pending";
 import { isLocale, type Locale } from "./i18n";
 
 const KNOWN = new Set([
@@ -386,4 +393,60 @@ export async function saveModuleVersionAction(form: FormData): Promise<void> {
   if (r.status === 412 || codeOf(r) === "reauth")
     await keepProposal({ version_id: id, lessons: lines, summary: summary ?? "" });
   back(locale, returnTo, "erreur", codeOf(r));
+}
+
+async function currentStatus(kind: ReviewKind, id: string, locale: Locale): Promise<string | null> {
+  const got =
+    kind === "lesson-versions"
+      ? await editorial.lessonVersion(id, locale)
+      : kind === "module-versions"
+        ? await editorial.moduleVersion(id, locale)
+        : await editorial.release(id, locale);
+  return got.ok ? got.data.status : null;
+}
+
+/** Archivage ou abandon motivé (versions de leçon, versions de module, éditions). Avant toute mutation, l'état
+ * est relu : s'il diffère de celui que l'utilisateur a confirmé, rien n'est fait (`state_changed`) et une
+ * nouvelle confirmation est exigée. Sur demande de réauthentification, le motif est conservé (cookie HttpOnly,
+ * 10 min) et prérempli ; l'action n'est JAMAIS rejouée automatiquement. */
+export async function lifecycleAction(form: FormData): Promise<void> {
+  const { locale, token, returnTo } = await prepare(form);
+  const kind = field(form, "kind", 20);
+  const id = field(form, "id", 36);
+  const verb = field(form, "verb", 10);
+  const expected = field(form, "expected", 20);
+  if (!isReviewKind(kind) || !isUuid(id)) back(locale, returnTo, "erreur", "not_found");
+  if (verb !== "archive" && verb !== "abandon") back(locale, returnTo, "erreur", "invalid");
+  const v = verb as LifecycleVerb;
+  const reason = field(form, "reason", 1001).trim();
+  const keep = () => keepReason({ kind, id, verb: v, reason: reason.slice(0, 1000) });
+  if (reason.length < 5 || reason.length > 1000) {
+    await keep();
+    back(locale, returnTo, "erreur", "reason_required");
+  }
+  if (field(form, "confirm", 5) !== "on") {
+    await keep();
+    back(locale, returnTo, "erreur", "confirm_required");
+  }
+  const now = await currentStatus(kind, id, locale);
+  if (now === null) back(locale, returnTo, "erreur", "not_found");
+  if (now !== expected) {
+    await keep();
+    back(locale, returnTo, "erreur", "state_changed");
+  }
+  const r = await send(`${E}/${kind}/${id}/${v}`, { token, locale, body: { reason } });
+  if (r.ok) {
+    await dropReason();
+    back(locale, returnTo, "etat", v === "archive" ? "archived" : "abandoned");
+  }
+  await keep();
+  back(locale, returnTo, "erreur", codeOf(r));
+}
+
+/** Annulation : le motif conservé est effacé, aucune transition n'est envoyée. */
+export async function cancelPendingAction(form: FormData): Promise<void> {
+  const { locale, returnTo } = await prepare(form);
+  await dropReason();
+  const safe = returnTo.startsWith(`/${locale}/edition/`) && !returnTo.includes("//") && !returnTo.includes("\\");
+  redirect(safe ? returnTo.split("?")[0] : `/${locale}/edition`);
 }

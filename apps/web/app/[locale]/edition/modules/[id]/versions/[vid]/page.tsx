@@ -13,6 +13,7 @@ import {
   MetaList,
   dateFormatter,
 } from "@/components/edition/EditorialUi";
+import { LifecycleActions } from "@/components/edition/LifecycleActions";
 import { ModuleVersionEditor, jurisdictionLabel } from "@/components/edition/ModuleVersionEditor";
 import { PendingSubmit } from "@/components/edition/PendingSubmit";
 import { ReauthCard } from "@/components/media/ReauthCard";
@@ -250,6 +251,17 @@ export default async function ModuleVersionPage({
           </form>
         </FormCard>
       ) : null}
+
+      <LifecycleActions
+        kind="module-versions"
+        id={vid}
+        status={v.status}
+        me={me}
+        locale={locale}
+        path={path}
+        t={t}
+        reauthShown={editable && !me.sensitive_fresh}
+      />
 
       <section aria-labelledby="historique-titre" className="space-y-3">
         <h2 id="historique-titre" className="text-xl font-semibold">
