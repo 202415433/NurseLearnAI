@@ -132,14 +132,17 @@ if ($rev0 -eq "0012_enrollment_learning_journey") {
 Log ""; Log ">>> État Git"
 $branch = git branch --show-current 2>$null
 Log "    $branch @ $(git rev-parse --short HEAD 2>$null)"
-Result "branche_2_3_1" ($branch -eq "phase-2.3.1-assessment-model") $branch
+# 2.2.6-b : chaîne relancée depuis une branche ultérieure issue de main (0013 déjà intégrée par la PR #28).
+$after231 = $branch -match '^phase-2\.2\.6b-'
+Result "branche_2_3_1" ($branch -eq "phase-2.3.1-assessment-model" -or $after231) $branch
 $dirty = (git status --porcelain --untracked-files=no 2>$null | Where-Object { $_ -notmatch 'docs/validation-logs' }) -join " "
 Result "git_sans_modification_locale" ([string]::IsNullOrWhiteSpace($dirty)) $dirty
 $hist = (git diff --diff-filter=MD --name-only origin/main...HEAD -- database/schema services/api/alembic/versions 2>$null) -join " "
 Result "migrations_historiques_0001_0012_inchangees" ([string]::IsNullOrWhiteSpace($hist)) $hist
 $added = @(git diff --diff-filter=A --name-only origin/main...HEAD -- database/schema services/api/alembic/versions 2>$null | Sort-Object) -join " "
 $only0013 = "database/schema/0013_assessment_versioning.sql database/schema/0013_assessment_versioning_down.sql services/api/alembic/versions/0013_assessment_versioning.py"
-Result "seule_migration_ajoutee_0013" ($added -eq $only0013) $added
+$in_main = @($only0013 -split ' ' | Where-Object { git cat-file -e "origin/main:$_" 2>$null; $LASTEXITCODE -eq 0 }).Count -eq 3
+Result "seule_migration_ajoutee_0013" ($added -eq $only0013 -or ($after231 -and [string]::IsNullOrWhiteSpace($added) -and $in_main)) $(if ($after231) { "branche ultérieure : aucune migration ajoutée ; 0013 présente dans origin/main=$in_main" } else { $added })
 $files = @(
     "database\schema\0013_assessment_versioning.sql", "database\schema\0013_assessment_versioning_down.sql",
     "services\api\alembic\versions\0013_assessment_versioning.py", "database\tests\test_assessment_0013.py",
