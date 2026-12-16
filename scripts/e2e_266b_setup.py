@@ -21,6 +21,7 @@ archive les éléments fictifs non publiés de ce passage (workflow éditorial, 
 from __future__ import annotations
 
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -50,41 +51,206 @@ def login(who: dict) -> str:
     ]
 
 
-def close(kind: str, entity: str, author: str, reviewer: str) -> bool:
-    """Clôt un élément fictif par le workflow (abandon d'un brouillon, archivage d'un élément approuvé ou publié)."""
-    got = call("GET", f"{E}/{kind}/{entity}", reviewer)
-    if got[0] != 200:
-        got = call("GET", f"{E}/{kind}/{entity}", author)
-    if got[0] != 200:
-        return False
-    status = got[1].get("status")
+# ------------------------------------------------------------------------------------- clôture (--archive)
+# Marqueurs de provenance des données fictives 2.2.6-b (TOUS exigés, jamais le seul nom d'un compte) :
+#   module : code « e2e_<8 hex> », titre « Module fictif — <titre 2.2.6-b> », créé par un compte @example.test ;
+#   version : auteur @example.test ; édition : programme « e2e-<6 hex>- » (sinon : référence inattendue, arrêt).
+MODULE_TITLES = (
+    "Module fictif — Composition 2.2.6-b",
+    "Module fictif — Publication 2.2.6-b",
+    "Module fictif — Archivage 2.2.6-b",
+    "Module fictif — Établissement B 2.2.6-b",
+)
+FICTIVE_MODULES = """
+SELECT m.id::text, m.code, m.title_i18n->>'fr', coalesce(m.organization_id::text, 'globale'), u.email
+FROM modules m JOIN users u ON u.id = m.created_by
+WHERE m.code ~ '^e2e_[0-9a-f]{8}$' AND m.title_i18n->>'fr' = ANY(%s) AND u.email LIKE '%%@example.test'
+"""
+MODULE_VERSIONS = """
+SELECT mv.id::text, mv.status, coalesce(u.email, '?'), nl_module_version_in_published_release(mv.id),
+       coalesce((SELECT json_agg(json_build_object('release', r.id, 'status', r.status, 'program', p.code))
+                 FROM program_release_modules prm JOIN program_releases r ON r.id = prm.release_id
+                 JOIN programs p ON p.id = r.program_id WHERE prm.module_version_id = mv.id), '[]'::json)
+FROM module_versions mv LEFT JOIN users u ON u.id = mv.author_id
+WHERE mv.module_id = ANY(%s::uuid[]) ORDER BY mv.created_at
+"""
+LESSON_VERSIONS = """
+SELECT lv.id::text, lv.status, coalesce(u.email, '?'), nl_lesson_version_in_published_release(lv.id),
+       coalesce((SELECT json_agg(json_build_object('module_version', mv.id, 'status', mv.status,
+                                                   'module', mv.module_id))
+                 FROM module_version_lesson_versions x JOIN module_versions mv ON mv.id = x.module_version_id
+                 WHERE x.lesson_version_id = lv.id), '[]'::json)
+FROM lesson_versions lv JOIN lessons l ON l.id = lv.lesson_id LEFT JOIN users u ON u.id = lv.author_id
+WHERE l.module_id = ANY(%s::uuid[]) ORDER BY lv.created_at
+"""
+RELEASES = """
+SELECT DISTINCT r.id::text, r.status, p.code, coalesce(u.email, '?')
+FROM program_releases r JOIN programs p ON p.id = r.program_id
+LEFT JOIN users u ON u.id = r.author_id
+LEFT JOIN program_release_modules prm ON prm.release_id = r.id
+WHERE r.id = ANY(%s::uuid[]) OR prm.module_version_id = ANY(%s::uuid[])
+"""
+# État courant relu juste avant chaque transition (requêtes fixes, paramétrées).
+CURRENT = {
+    "releases": "SELECT status, false FROM program_releases WHERE id = %s",
+    "module-versions": "SELECT status, nl_module_version_in_published_release(id) FROM module_versions WHERE id = %s",
+    "lesson-versions": "SELECT status, nl_lesson_version_in_published_release(id) FROM lesson_versions WHERE id = %s",
+}
+PROGRAM_MARK = re.compile(r"^e2e-[0-9a-f]{6}-")
+
+
+def inventory(manifest: dict) -> dict:
+    """Inventaire en LECTURE SEULE (aucune écriture) des objets fictifs 2.2.6-b : passage courant (manifeste)
+    et passages antérieurs reconnus à leurs marqueurs. Aucun mot de passe ni jeton n'y figure."""
+    with psycopg.connect(ADMIN) as c:
+        c.read_only = True
+        mods = c.execute(FICTIVE_MODULES, (list(MODULE_TITLES),)).fetchall()
+        mod_ids = [m[0] for m in mods]
+        manifest_mods = set(manifest.get("modules", {}).values())
+        stray = sorted(manifest_mods - set(mod_ids))  # module du manifeste sans marqueurs : jamais traité
+        mvs = c.execute(MODULE_VERSIONS, (mod_ids,)).fetchall()
+        lvs = c.execute(LESSON_VERSIONS, (mod_ids,)).fetchall()
+        rels = c.execute(RELEASES, (list(manifest.get("releases", {}).values()), [v[0] for v in mvs])).fetchall()
+    by_mod = {m[0]: {"code": m[1], "titre": m[2], "portee": m[3], "createur": m[4]} for m in mods}
+    origin = lambda mid: "manifeste du passage" if mid in manifest_mods else "passage antérieur (marqueurs)"  # noqa: E731
+    items: list[dict] = []
+    for r in rels:
+        fictive = bool(PROGRAM_MARK.match(r[2] or ""))
+        items.append(
+            {
+                "type": "releases",
+                "id": r[0],
+                "etat": r[1],
+                "auteur": r[3],
+                "portee": f"programme {r[2]}",
+                "references": [],
+                "provenance": "programme e2e-<tag>-" if fictive else "AUCUNE",
+                "hors_perimetre": not fictive,
+            }
+        )
+    for v in mvs:
+        refs = v[4] or []
+        foreign = [x for x in refs if not PROGRAM_MARK.match(x.get("program") or "")]
+        items.append(
+            {
+                "type": "module-versions",
+                "id": v[0],
+                "etat": v[1],
+                "auteur": v[2],
+                "publiee_citee": v[3],
+                "references": refs,
+                "hors_perimetre": bool(foreign),
+                "_auteur_fictif": v[2].endswith("@example.test"),
+            }
+        )
+    for v in lvs:
+        refs = v[4] or []
+        foreign = [x for x in refs if x.get("module") not in by_mod]
+        items.append(
+            {
+                "type": "lesson-versions",
+                "id": v[0],
+                "etat": v[1],
+                "auteur": v[2],
+                "publiee_citee": v[3],
+                "references": refs,
+                "hors_perimetre": bool(foreign),
+                "_auteur_fictif": v[2].endswith("@example.test"),
+            }
+        )
+    # Module de rattachement et provenance de chaque version.
+    with psycopg.connect(ADMIN) as c:
+        c.read_only = True
+        owner = dict(
+            c.execute(
+                "SELECT mv.id::text, mv.module_id::text FROM module_versions mv "
+                "WHERE mv.module_id = ANY(%s::uuid[]) UNION ALL "
+                "SELECT lv.id::text, l.module_id::text FROM lesson_versions lv "
+                "JOIN lessons l ON l.id = lv.lesson_id WHERE l.module_id = ANY(%s::uuid[])",
+                (mod_ids, mod_ids),
+            ).fetchall()
+        )
+    for it in items:
+        if it["type"] == "releases":
+            continue
+        mid = owner.get(it["id"])
+        m = by_mod.get(mid or "", {})
+        it["portee"] = m.get("portee", "?")
+        it["provenance"] = f"{origin(mid)} : module {m.get('code')} « {m.get('titre')} » créé par {m.get('createur')}"
+        if not it.pop("_auteur_fictif"):
+            it["hors_perimetre"] = True
+            it["provenance"] += " ; AUTEUR NON FICTIF"
+    return {"modules": len(mod_ids), "modules_sans_marqueurs": stray, "objets": items}
+
+
+def transition(kind: str, item: dict, author: str, reviewer: str) -> tuple[str, str]:
+    """Clôture par le workflow officiel ; un refus n'est JAMAIS contourné. Rend (résultat, détail)."""
+    status = item["etat"]
+    if status == "archived":
+        return "deja_archive", "aucune transition (idempotence)"
+    if item.get("publiee_citee"):
+        return "protege", "citée par une édition publiée : non archivée"
     if status == "medical_review":
-        must(call("POST", f"{E}/{kind}/{entity}/request-changes", reviewer, {"comment": REASON["reason"]}), 200)
+        r = call("POST", f"{E}/{kind}/{item['id']}/request-changes", reviewer, {"comment": REASON["reason"]})
+        if r[0] != 200:
+            return "refus", f"request-changes HTTP {r[0]} {r[1].get('code', '')}"
         status = "draft"
-    if status == "draft":
-        return call("POST", f"{E}/{kind}/{entity}/abandon", author, REASON)[0] == 200
-    if status in ("approved", "published"):
-        return call("POST", f"{E}/{kind}/{entity}/archive", reviewer, REASON)[0] == 200
-    return False
+    verb, who = ("abandon", author) if status == "draft" else ("archive", reviewer)
+    if status not in ("draft", "approved", "published"):
+        return "refus", f"état {status} sans transition de clôture"
+    r = call("POST", f"{E}/{kind}/{item['id']}/{verb}", who, REASON)
+    if r[0] == 200:
+        return ("abandonne" if verb == "abandon" else "archive"), f"{status} → archived"
+    return "refus", f"{verb} HTTP {r[0]} {r[1].get('code', '')}"
 
 
 def archive(path: str) -> int:
-    """Après les parcours : éditions d'abord (publiée puis brouillon), puis TOUTES les versions des modules fictifs
-    de ce passage (y compris les brouillons créés par les parcours). Aucune suppression ; historique conservé."""
+    """Après les parcours : inventaire en lecture seule, PUIS clôture par le workflow dans l'ordre des
+    dépendances (éditions, versions de module, versions de leçon). Aucune suppression ; historique conservé ;
+    exécution répétable (un objet déjà archivé n'est pas retouché). Objet hors périmètre ou référence
+    inattendue : aucun traitement de cet objet, rapport."""
     data = json.loads(Path(path).read_text(encoding="utf-8"))
     reviewer, author = login(data["accounts"]["reviewer"]), login(data["accounts"]["author"])
     author_b = login(data["accounts"]["authorB"])
-    closed = sum(close("releases", r, author, reviewer) for r in data["releases"].values())
-    for key, mod in data["modules"].items():
-        owner = author_b if key == "orgB" else author
-        got = call("GET", f"{E}/modules/{mod}", owner)
-        if got[0] != 200:
-            continue
-        for v in got[1].get("versions", []):
-            closed += close("module-versions", v["id"], owner, reviewer)
-    closed += close("lesson-versions", data["lessonVersions"]["toArchive"], author, reviewer)
-    print(json.dumps({"closed": closed}))
-    return 0
+    inv = inventory(data)
+    org_b = None
+    with psycopg.connect(ADMIN) as c:
+        c.read_only = True
+        row = c.execute(
+            "SELECT organization_id::text FROM modules WHERE id = %s", (data["modules"]["orgB"],)
+        ).fetchone()
+        org_b = row[0] if row else None
+    report: dict = {"inventaire": [], "resultats": {}, "hors_perimetre": [], "refus": [], "protege": []}
+    for it in inv["objets"]:
+        report["inventaire"].append(
+            {k: it[k] for k in ("type", "id", "auteur", "portee", "etat", "references", "provenance")}
+        )
+    for kind in ("releases", "module-versions", "lesson-versions"):
+        for it in [x for x in inv["objets"] if x["type"] == kind]:
+            if it["hors_perimetre"]:
+                report["hors_perimetre"].append({"type": kind, "id": it["id"], "provenance": it["provenance"]})
+                continue
+            # État relu juste avant la transition (une clôture précédente a pu le changer).
+            with psycopg.connect(ADMIN) as c:
+                c.read_only = True
+                row = c.execute(CURRENT[kind], (it["id"],)).fetchone()
+            it["etat"] = row[0]
+            it["publiee_citee"] = bool(row[1])
+            owner = author_b if org_b and it.get("portee") == org_b else author
+            outcome, detail = transition(kind, it, owner, reviewer)
+            report["resultats"].setdefault(outcome, 0)
+            report["resultats"][outcome] += 1
+            if outcome == "refus":
+                report["refus"].append({"type": kind, "id": it["id"], "detail": detail})
+            if outcome == "protege":
+                report["protege"].append({"type": kind, "id": it["id"], "detail": detail})
+    closed = sum(report["resultats"].get(k, 0) for k in ("archive", "abandonne"))
+    print(
+        json.dumps(
+            {"closed": closed, **report, "modules_sans_marqueurs": inv["modules_sans_marqueurs"]}, ensure_ascii=False
+        )
+    )
+    return 0 if not report["refus"] and not report["hors_perimetre"] and not inv["modules_sans_marqueurs"] else 3
 
 
 def main() -> int:
