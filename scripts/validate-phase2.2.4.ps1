@@ -223,7 +223,7 @@ Result "sauvegarde_concurrente_refusee" ([bool]$held -and $concCode -eq 3 -and $
 docker compose --profile media up -d --wait 2>&1 | Out-Null
 $rev = Psql "SELECT version_num FROM alembic_version"
 # 2.3.1 : 0013 appliquée par-dessus 0012 (contrôlée par validate-phase2.3.1.ps1) ; 0012 reste exigée partout ailleurs.
-Result "migration_0012_appliquee" ($rev -eq "0012_enrollment_learning_journey" -or ($branch -match '^phase-2\.3\.1-' -and $rev -eq "0013_assessment_versioning")) $rev
+Result "migration_0012_appliquee" ($rev -eq "0012_enrollment_learning_journey" -or ($branch -match '^phase-2\.(3\.1-|2\.6b-)' -and $rev -eq "0013_assessment_versioning")) $rev
 $verify = (docker compose exec -T postgres psql -U $PGU -d $PGDB -X -q -v ON_ERROR_STOP=1 -f /database/checks/verify_head.sql 2>&1 | ForEach-Object { "$_" }) -join " "
 $expTables = if ($rev -eq "0013_assessment_versioning") { 84 } else { 79 }
 Result "verify_head_79_tables" ($verify -match "OK : $expTables tables") (($verify -replace '\s+', ' ').Trim())

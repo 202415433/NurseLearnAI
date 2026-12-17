@@ -158,6 +158,17 @@ export type Program = {
   is_medical: boolean;
 };
 
+/** Version de leçon telle que listée par `GET /lessons/{id}` (2.2.6-b : juridiction affichée). */
+export type LessonVersionRow = {
+  id: string;
+  locale: string;
+  jurisdiction_id: string | null;
+  version_no: number;
+  status: string;
+  author_id: string | null;
+};
+export type LessonWithVersions = { id: string; module_id: string; code: string; versions: LessonVersionRow[] };
+
 export type ModuleVersionSummary = {
   id: string;
   version_no: number;
@@ -280,13 +291,7 @@ export const editorial = {
   decisions: (kind: ReviewKind, id: string, l: Locale) => get<Decision[]>(`${E}/${kind}/${enc(id)}/decisions`, l),
   diff: (kind: ReviewKind, id: string, against: string, l: Locale) =>
     get<DiffResult>(`${E}/${kind}/${enc(id)}/diff?against=${enc(against)}`, l),
-  lesson: (id: string, l: Locale) =>
-    get<{
-      id: string;
-      module_id: string;
-      code: string;
-      versions: { id: string; locale: string; version_no: number; status: string }[];
-    }>(`${E}/lessons/${enc(id)}`, l),
+  lesson: (id: string, l: Locale) => get<LessonWithVersions>(`${E}/lessons/${enc(id)}`, l),
   module: (id: string, l: Locale) => get<ModuleWithVersions>(`${E}/modules/${enc(id)}`, l),
   modules: (l: Locale) => get<EditorialModuleRow[]>(`${E}/modules`, l),
   programs: (l: Locale) => get<Program[]>(`${E}/programs`, l),
@@ -309,6 +314,23 @@ export const mayVerifySources = (me: Me | null) => Boolean(me?.permissions.inclu
 export function pickText(text: Record<string, string> | null | undefined, locale: Locale): string {
   if (!text) return "";
   return text[locale] ?? text.fr ?? Object.values(text)[0] ?? "";
+}
+
+/** Cycle de vie proposé à l'écran (2.2.6-b) : abandon d'un brouillon (`content:create`), archivage d'une version
+ * approuvée ou publiée (`content:review` ou `content:publish`). L'API revérifie état, portée et permission. */
+export function lifecycleOptions(me: Me | null, status: string): { abandon: boolean; archive: boolean } {
+  return {
+    abandon: status === "draft" && mayCreate(me),
+    archive: (status === "approved" || status === "published") && (mayReview(me) || mayPublish(me)),
+  };
+}
+
+/** Juridiction d'une version de leçon : `null` = valable pour toutes les juridictions. */
+export const shortRef = (id: string) => id.slice(0, 8);
+
+/** Juridictions distinctes (hors « toutes ») des versions retenues : plus d'une → avertissement (D-B4). */
+export function jurisdictionMix(ids: (string | null | undefined)[]): string[] {
+  return [...new Set(ids.filter((x): x is string => typeof x === "string" && x.length > 0))].sort();
 }
 
 /** Une version figée ne présente aucun formulaire de modification. */

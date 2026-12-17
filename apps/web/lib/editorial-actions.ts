@@ -9,7 +9,15 @@ import { redirect } from "next/navigation";
 
 import { BASE_URL, visitorAddress } from "./api";
 import { assertSameOrigin, sessionToken } from "./auth";
-import { isReviewKind, isUuid, SOURCE_KINDS, type SourceKind } from "./editorial";
+import { editorial, isReviewKind, isUuid, SOURCE_KINDS, type ReviewKind, type SourceKind } from "./editorial";
+import {
+  dropProposal,
+  dropReason,
+  keepProposal,
+  keepReason,
+  type LifecycleVerb,
+  type ProposalLine,
+} from "./editorial-pending";
 import { isLocale, type Locale } from "./i18n";
 
 const KNOWN = new Set([
@@ -43,6 +51,18 @@ const KNOWN = new Set([
   "reason_required",
   "invalid",
   "too_many",
+  // 2.2.6-b
+  "missing_base_locale",
+  "reviewer_not_independent",
+  "history",
+  "born_draft",
+  "version_sequence",
+  "forged_review",
+  "tampered",
+  "missing_author",
+  "no_change",
+  "state_changed",
+  "confirm_required",
 ]);
 
 type Sent = { ok: boolean; status: number; data: { code?: string; type?: string; id?: string } };
@@ -111,6 +131,16 @@ function back(locale: Locale, path: string, param: "etat" | "erreur", code: stri
       : `/${locale}/edition`;
   const [base] = safe.split("?");
   redirect(`${base}?${param}=${encodeURIComponent(code)}`);
+}
+
+/** Relecture impossible avant une mutation : session expirée → connexion puis retour ; sinon code explicite
+ * (une limitation de débit ou une panne n'est jamais présentée comme une absence). */
+function loadFailed(locale: Locale, returnTo: string, status: number): never {
+  const safe = returnTo.startsWith(`/${locale}/edition/`) && !returnTo.includes("//") ? returnTo.split("?")[0] : "";
+  if (status === 401) redirect(`/${locale}/connexion?suite=${encodeURIComponent(safe || `/${locale}/edition`)}`);
+  if (status === 429) back(locale, returnTo, "erreur", "too_many");
+  if (status === 404 || status === 403 || status === 422) back(locale, returnTo, "erreur", "not_found");
+  back(locale, returnTo, "erreur", "generic");
 }
 
 async function prepare(form: FormData): Promise<{ locale: Locale; token: string | null; returnTo: string }> {
@@ -286,4 +316,149 @@ export async function publishReleaseAction(form: FormData): Promise<void> {
   const r = await send(`${E}/releases/${id}/publish`, { token, locale });
   if (r.ok) back(locale, returnTo, "etat", "published");
   back(locale, returnTo, "erreur", codeOf(r));
+}
+
+// ------------------------------------------------------------------------ versions de module (2.2.6-b)
+// Aucune action de ce fichier n'appelle `DELETE` sur une version pédagogique (D-B2) : abandon motivé seulement.
+
+/** Nouveau brouillon : vide (`lessons: []`) ou recopie d'une version du MÊME module (l'API le revérifie, 404 sinon).
+ * La recopie ne modifie jamais l'original et ne recopie aucun rattachement de quiz. */
+export async function createModuleVersionAction(form: FormData): Promise<void> {
+  const { locale, token, returnTo } = await prepare(form);
+  const moduleId = field(form, "module", 36);
+  const from = field(form, "from", 36);
+  if (!isUuid(moduleId)) back(locale, returnTo, "erreur", "not_found");
+  if (from !== "" && !isUuid(from)) back(locale, returnTo, "erreur", "invalid");
+  const summary = field(form, "change_summary", 4000).trim() || null;
+  const body = from ? { from_version_id: from, change_summary: summary } : { lessons: [], change_summary: summary };
+  const r = await send(`${E}/modules/${moduleId}/versions`, { token, locale, body });
+  if (r.ok && isUuid(r.data.id)) redirect(`/${locale}/edition/modules/${moduleId}/versions/${r.data.id}?etat=created`);
+  back(locale, returnTo, "erreur", codeOf(r));
+}
+
+/** Lignes de composition (indexées) ; une ligne non retenue est ignorée, une ligne retenue invalide est refusée. */
+function readLessons(form: FormData): ProposalLine[] | "invalid" {
+  const lines: ProposalLine[] = [];
+  for (let i = 0; i < 100; i += 1) {
+    const lesson = field(form, `lesson_${i}`, 36);
+    if (!lesson) continue;
+    if (field(form, `inc_${i}`, 5) !== "on") continue;
+    const fr = field(form, `fr_${i}`, 36);
+    const en = field(form, `en_${i}`, 36);
+    const pos = field(form, `pos_${i}`, 4);
+    if (!isUuid(lesson) || !isUuid(fr) || (en !== "" && !isUuid(en)) || !POS.test(pos) || Number(pos) > 1000) {
+      return "invalid";
+    }
+    lines.push({
+      lesson_id: lesson,
+      fr,
+      en: en || null,
+      position: Number(pos),
+      required: field(form, `req_${i}`, 5) === "on",
+    });
+  }
+  return lines;
+}
+
+/** Enregistrement d'un brouillon (If-Match). En cas de conflit (412), rien n'est écrit : la proposition est
+ * conservée 10 minutes pour être COMPARÉE à la version actuelle, jamais fusionnée automatiquement. */
+export async function saveModuleVersionAction(form: FormData): Promise<void> {
+  const { locale, token, returnTo } = await prepare(form);
+  const id = field(form, "id", 36);
+  const etag = field(form, "etag", 200);
+  if (!isUuid(id)) back(locale, returnTo, "erreur", "not_found");
+  if (!etag) back(locale, returnTo, "erreur", "stale");
+  const lines = readLessons(form);
+  if (lines === "invalid") back(locale, returnTo, "erreur", "invalid");
+  if (lines.length === 0) back(locale, returnTo, "erreur", "empty_module_version");
+  if (new Set(lines.map((l) => l.position)).size !== lines.length) back(locale, returnTo, "erreur", "invalid");
+  // Chaque version choisie doit appartenir à SA leçon et à la bonne langue (l'API et la base le revérifient).
+  const details = await Promise.all(lines.map((l) => editorial.lesson(l.lesson_id, locale)));
+  for (const [i, l] of lines.entries()) {
+    const d = details[i];
+    if (!d.ok) loadFailed(locale, returnTo, d.status);
+    const fr = d.data.versions.find((v) => v.id === l.fr);
+    const en = l.en ? d.data.versions.find((v) => v.id === l.en) : null;
+    if (!fr || fr.locale !== "fr") back(locale, returnTo, "erreur", "missing_base_locale");
+    if (l.en && (!en || en.locale !== "en")) back(locale, returnTo, "erreur", "incoherent_reference");
+  }
+  const summary = field(form, "change_summary", 4000).trim() || null;
+  const lessons = lines.map((l) => ({
+    lesson_id: l.lesson_id,
+    position: l.position,
+    required: l.required,
+    versions: l.en ? { fr: l.fr, en: l.en } : { fr: l.fr },
+  }));
+  const r = await send(`${E}/module-versions/${id}`, {
+    method: "PATCH",
+    token,
+    locale,
+    ifMatch: etag,
+    body: { lessons, change_summary: summary },
+  });
+  if (r.ok) {
+    await dropProposal();
+    back(locale, returnTo, "etat", "saved");
+  }
+  if (r.status === 412 || codeOf(r) === "reauth")
+    await keepProposal({ version_id: id, lessons: lines, summary: summary ?? "" });
+  back(locale, returnTo, "erreur", codeOf(r));
+}
+
+async function currentStatus(kind: ReviewKind, id: string, locale: Locale): Promise<{ status: string } | number> {
+  const got =
+    kind === "lesson-versions"
+      ? await editorial.lessonVersion(id, locale)
+      : kind === "module-versions"
+        ? await editorial.moduleVersion(id, locale)
+        : await editorial.release(id, locale);
+  return got.ok ? { status: got.data.status } : got.status;
+}
+
+/** Archivage ou abandon motivé (versions de leçon, versions de module, éditions). Avant toute mutation, l'état
+ * est relu : s'il diffère de celui que l'utilisateur a confirmé, rien n'est fait (`state_changed`) et une
+ * nouvelle confirmation est exigée. Sur demande de réauthentification, le motif est conservé (cookie HttpOnly,
+ * 10 min) et prérempli ; l'action n'est JAMAIS rejouée automatiquement. */
+export async function lifecycleAction(form: FormData): Promise<void> {
+  const { locale, token, returnTo } = await prepare(form);
+  const kind = field(form, "kind", 20);
+  const id = field(form, "id", 36);
+  const verb = field(form, "verb", 10);
+  const expected = field(form, "expected", 20);
+  if (!isReviewKind(kind) || !isUuid(id)) back(locale, returnTo, "erreur", "not_found");
+  if (verb !== "archive" && verb !== "abandon") back(locale, returnTo, "erreur", "invalid");
+  const v = verb as LifecycleVerb;
+  const reason = field(form, "reason", 1001).trim();
+  const keep = () => keepReason({ kind, id, verb: v, reason: reason.slice(0, 1000) });
+  if (reason.length < 5 || reason.length > 1000) {
+    await keep();
+    back(locale, returnTo, "erreur", "reason_required");
+  }
+  if (field(form, "confirm", 5) !== "on") {
+    await keep();
+    back(locale, returnTo, "erreur", "confirm_required");
+  }
+  const now = await currentStatus(kind, id, locale);
+  if (typeof now === "number") {
+    await keep();
+    loadFailed(locale, returnTo, now);
+  }
+  if (now.status !== expected) {
+    await keep();
+    back(locale, returnTo, "erreur", "state_changed");
+  }
+  const r = await send(`${E}/${kind}/${id}/${v}`, { token, locale, body: { reason } });
+  if (r.ok) {
+    await dropReason();
+    back(locale, returnTo, "etat", v === "archive" ? "archived" : "abandoned");
+  }
+  await keep();
+  back(locale, returnTo, "erreur", codeOf(r));
+}
+
+/** Annulation : le motif conservé est effacé, aucune transition n'est envoyée. */
+export async function cancelPendingAction(form: FormData): Promise<void> {
+  const { locale, returnTo } = await prepare(form);
+  await dropReason();
+  back(locale, returnTo, "etat", "cancelled");
 }

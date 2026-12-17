@@ -73,7 +73,7 @@ if ($preCode -ne 0) {
 # -----------------------------------------------------------------------------
 $branch = git branch --show-current 2>$null
 Log "Git : $branch @ $(git rev-parse --short HEAD 2>$null)"
-$later = $branch -match '^phase-2\.3\.1-'                 # enchaîné par validate-phase2.3.1.ps1 (0013 contrôlée là)
+$later = $branch -match '^phase-2\.(3\.1-|2\.6b-)'       # enchaîné par validate-phase2.3.1.ps1 (0013 contrôlée là), puis 2.2.6-b
 Result "branche_2_2_6a" ($branch -like "phase-2.2.6a*" -or $later) $branch
 $dirty = (git status --porcelain --untracked-files=no 2>$null | Where-Object { $_ -notmatch 'docs/validation-logs' }) -join " "
 Result "git_sans_modification_locale" ([string]::IsNullOrWhiteSpace($dirty)) $dirty

@@ -13,6 +13,7 @@ import {
   LINK_BUTTON,
   TEXTAREA,
 } from "@/components/edition/EditorialUi";
+import { LifecycleActions } from "@/components/edition/LifecycleActions";
 import { ReauthCard } from "@/components/media/ReauthCard";
 import { publishReleaseAction, saveReleaseAction, submitForReviewAction } from "@/lib/editorial-actions";
 import {
@@ -82,6 +83,9 @@ export default async function ReleaseComposition({
     { label: title },
   ];
   const historical = r.status === "published" || r.status === "archived";
+  // 2.2.6-b : une édition non publiée qui cite une version de module archivée est signalée, jamais corrigée
+  // en silence ; sa soumission reste refusée par la base.
+  const archivedRefs = historical ? [] : r.modules.filter((m) => m.status === "archived");
 
   return (
     <div className="space-y-6">
@@ -106,6 +110,20 @@ export default async function ReleaseComposition({
       {r.status !== "draft" ? (
         <div data-testid="frozen-notice">
           <Notice>{historical ? t.release.historical : t.frozen}</Notice>
+        </div>
+      ) : null}
+      {archivedRefs.length ? (
+        <div data-testid="archived-module-warning">
+          <Notice tone="warning" title={t.lifecycle.archivedRefTitle}>
+            <p>{t.lifecycle.archivedRefLead}</p>
+            <ul className="mt-2 list-disc pl-6">
+              {archivedRefs.map((m) => (
+                <li key={m.module_version_id}>
+                  {m.module_code} — v{m.version_no}
+                </li>
+              ))}
+            </ul>
+          </Notice>
         </div>
       ) : null}
       {sensitive && !me.sensitive_fresh ? (
@@ -359,6 +377,18 @@ export default async function ReleaseComposition({
           </form>
         </FormCard>
       ) : null}
+
+      <LifecycleActions
+        kind="releases"
+        id={id}
+        status={r.status}
+        me={me}
+        locale={locale}
+        path={path}
+        t={t}
+        resetKey={`${status ?? ""}:${error ?? ""}`}
+        reauthShown={sensitive && !me.sensitive_fresh}
+      />
     </div>
   );
 }
